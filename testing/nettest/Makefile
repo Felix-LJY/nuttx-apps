@@ -1,6 +1,8 @@
 ############################################################################
 # apps/testing/nettest/Makefile
 #
+# SPDX-License-Identifier: Apache-2.0
+#
 # Licensed to the Apache Software Foundation (ASF) under one or more
 # contributor license agreements.  See the NOTICE file distributed with
 # this work for additional information regarding copyright ownership.  The
@@ -55,7 +57,7 @@ endif
 ifeq ($(CONFIG_NET_IPv4), y)
 CSRCS    += tcp/test_tcp_reset.c tcp/test_tcp_iov.c
 CSRCS    += tcp/test_tcp_halfclose.c tcp/test_tcp_backlog.c
-CSRCS    += tcp/test_tcp_procfs.c
+CSRCS    += tcp/test_tcp_procfs.c tcp/test_tcp_epoll.c
 endif
 
 ifeq ($(CONFIG_NET_IPv4)$(CONFIG_NET_SOCKOPTS)$(CONFIG_NET_TCP_WRITE_BUFFERS),yyy)
@@ -69,12 +71,16 @@ MAINSRC  += udp/test_udp.c
 PROGNAME += cmocka_net_udp
 CSRCS    += udp/test_udp_common.c udp/test_udp_v6only.c
 CSRCS    += udp/test_udp_family.c udp/test_udp_bind.c
+CSRCS    += udp/test_udp_epoll.c udp/test_udp_name.c
 endif
 
 ifeq ($(CONFIG_TESTING_NET_LOCAL),y)
 MAINSRC  += local/test_local.c
 PROGNAME += cmocka_net_local
 CSRCS    += local/test_local_common.c local/test_local_scm_rights.c
+ifeq ($(CONFIG_NET_LOCAL_STREAM)$(CONFIG_NET_SOCKOPTS),yy)
+CSRCS    += local/test_local_accept.c
+endif
 ifeq ($(CONFIG_TESTING_NET_LOCAL_PEERCRED),y)
 CSRCS    += local/test_local_peercred.c
 endif
@@ -147,7 +153,7 @@ endif
 ifeq ($(CONFIG_TESTING_NET_TUN),y)
 MAINSRC  += tun/test_tun.c
 PROGNAME += cmocka_net_tun
-CSRCS    += tun/test_tun_tcp.c
+CSRCS    += tun/test_tun_tcp.c tun/test_tun_signal.c
 endif
 
 # One stack size per program: cmocka_net_local_dgram has its own

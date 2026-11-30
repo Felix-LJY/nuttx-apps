@@ -1,6 +1,8 @@
 # ##############################################################################
 # apps/testing/nettest/CMakeLists.txt
 #
+# SPDX-License-Identifier: Apache-2.0
+#
 # Licensed to the Apache Software Foundation (ASF) under one or more contributor
 # license agreements.  See the NOTICE file distributed with this work for
 # additional information regarding copyright ownership.  The ASF licenses this
@@ -53,7 +55,8 @@ if(CONFIG_TESTING_NET_TEST)
         ${CMAKE_CURRENT_LIST_DIR}/tcp/test_tcp_iov.c
         ${CMAKE_CURRENT_LIST_DIR}/tcp/test_tcp_halfclose.c
         ${CMAKE_CURRENT_LIST_DIR}/tcp/test_tcp_backlog.c)
-      list(APPEND SRCS ${CMAKE_CURRENT_LIST_DIR}/tcp/test_tcp_procfs.c)
+      list(APPEND SRCS ${CMAKE_CURRENT_LIST_DIR}/tcp/test_tcp_procfs.c
+           ${CMAKE_CURRENT_LIST_DIR}/tcp/test_tcp_epoll.c)
     endif()
 
     if(CONFIG_NET_IPv4
@@ -85,7 +88,9 @@ if(CONFIG_TESTING_NET_TEST)
         ${CMAKE_CURRENT_LIST_DIR}/udp/test_udp_common.c
         ${CMAKE_CURRENT_LIST_DIR}/udp/test_udp_v6only.c
         ${CMAKE_CURRENT_LIST_DIR}/udp/test_udp_family.c
-        ${CMAKE_CURRENT_LIST_DIR}/udp/test_udp_bind.c)
+        ${CMAKE_CURRENT_LIST_DIR}/udp/test_udp_bind.c
+        ${CMAKE_CURRENT_LIST_DIR}/udp/test_udp_epoll.c
+        ${CMAKE_CURRENT_LIST_DIR}/udp/test_udp_name.c)
 
     nuttx_add_application(
       NAME
@@ -107,6 +112,10 @@ if(CONFIG_TESTING_NET_TEST)
         ${CMAKE_CURRENT_LIST_DIR}/local/test_local.c
         ${CMAKE_CURRENT_LIST_DIR}/local/test_local_common.c
         ${CMAKE_CURRENT_LIST_DIR}/local/test_local_scm_rights.c)
+
+    if(CONFIG_NET_LOCAL_STREAM AND CONFIG_NET_SOCKOPTS)
+      list(APPEND SRCS ${CMAKE_CURRENT_LIST_DIR}/local/test_local_accept.c)
+    endif()
 
     if(CONFIG_TESTING_NET_LOCAL_PEERCRED)
       list(APPEND SRCS ${CMAKE_CURRENT_LIST_DIR}/local/test_local_peercred.c)
@@ -291,8 +300,10 @@ if(CONFIG_TESTING_NET_TEST)
   endif()
 
   if(CONFIG_TESTING_NET_TUN)
-    set(SRCS ${CMAKE_CURRENT_LIST_DIR}/tun/test_tun.c
-             ${CMAKE_CURRENT_LIST_DIR}/tun/test_tun_tcp.c)
+    set(SRCS
+        ${CMAKE_CURRENT_LIST_DIR}/tun/test_tun.c
+        ${CMAKE_CURRENT_LIST_DIR}/tun/test_tun_tcp.c
+        ${CMAKE_CURRENT_LIST_DIR}/tun/test_tun_signal.c)
 
     nuttx_add_application(
       NAME

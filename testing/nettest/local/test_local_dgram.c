@@ -135,11 +135,14 @@ int main(int argc, FAR char *argv[])
       DGRAM_TEST(test_local_dgram_stream_threads),
       DGRAM_TEST(test_local_dgram_stream_hup),
       DGRAM_TEST(test_local_dgram_stream_listenclose),
+      DGRAM_TEST(test_local_dgram_stream_listenconn),
       DGRAM_TEST(test_local_dgram_pipe_hup),
       DGRAM_TEST(test_local_dgram_fifo_hup),
       DGRAM_TEST(test_local_dgram_pair_send),
       DGRAM_TEST(test_local_dgram_pair_full),
       DGRAM_TEST(test_local_dgram_pair_close),
+      DGRAM_TEST(test_local_dgram_pair_path),
+      DGRAM_TEST(test_local_dgram_pair_noname),
       DGRAM_TEST(test_local_dgram_poll_pair),
       DGRAM_TEST(test_local_dgram_recv_intr),
       DGRAM_TEST(test_local_dgram_stream_intr),
@@ -151,6 +154,7 @@ int main(int argc, FAR char *argv[])
       DGRAM_TEST(test_local_dgram_pair_iov),
       DGRAM_TEST(test_local_dgram_send_iov),
       DGRAM_TEST(test_local_dgram_pair_whole),
+      DGRAM_TEST(test_local_dgram_pair_name),
     };
 
   if (argc > 1)

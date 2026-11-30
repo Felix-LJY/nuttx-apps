@@ -1,3 +1,24 @@
+############################################################################
+# apps/testing/nettest/Kconfig
+#
+# SPDX-License-Identifier: Apache-2.0
+#
+# Licensed to the Apache Software Foundation (ASF) under one or more
+# contributor license agreements.  See the NOTICE file distributed with
+# this work for additional information regarding copyright ownership.  The
+# ASF licenses this file to you under the Apache License, Version 2.0 (the
+# "License"); you may not use this file except in compliance with the
+# License.  You may obtain a copy of the License at
+#
+#   http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS, WITHOUT
+# WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.  See the
+# License for the specific language governing permissions and limitations
+# under the License.
+#
+############################################################################
 #
 # For a description of the syntax of this configuration file,
 # see the file kconfig-language.txt in the NuttX tools repository.
@@ -43,8 +64,9 @@ config TESTING_NET_UDP
 	---help---
 		Test UDP sockets of AF_INET and AF_INET6 on one port over the
 		loopback device: IPV6_V6ONLY (also on TCP sockets), the delivery
-		of IPv4 and IPv6 datagrams, and EADDRINUSE from bind()
-		(cmocka_net_udp).
+		of IPv4 and IPv6 datagrams, EADDRINUSE from bind(), the
+		EPOLLOUT | EPOLLET events of a socket, and getsockname() and
+		getpeername() into a short buffer (cmocka_net_udp).
 
 config TESTING_NET_LOCAL
 	bool "Enable cmocka net local test"
@@ -127,8 +149,9 @@ config TESTING_NET_PKT
 	default y
 	---help---
 		Test packet sockets bound to the loopback device: a frame sent on
-		lo comes back, and the reassembly timeout of an IPv4 fragment sent
-		on lo does not stop the kernel (cmocka_net_pkt).
+		lo comes back, the reassembly timeout of an IPv4 fragment sent on
+		lo does not stop the kernel, and the EPOLLOUT | EPOLLET events of
+		a socket (cmocka_net_pkt).
 
 config TESTING_NET_TUN
 	bool "Enable cmocka net TUN test"
@@ -143,5 +166,7 @@ config TESTING_NET_TUN
 		the whole stream with each byte at its own sequence number, and
 		must not reset the connection.  The two cases take about one
 		minute.
+		Two more cases check that a signal ends a read() and a write()
+		that wait on the TUN device (EINTR).
 
 endif
