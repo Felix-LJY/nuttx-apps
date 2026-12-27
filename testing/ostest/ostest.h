@@ -28,6 +28,11 @@
  ****************************************************************************/
 
 #include <nuttx/config.h>
+#include <nuttx/percpu.h>
+
+#ifndef PRIORITY
+#  define PRIORITY 100
+#endif
 #include <stdbool.h>
 #include <inttypes.h>
 #include <signal.h>
@@ -59,14 +64,6 @@
 
 #ifndef CONFIG_TESTING_OSTEST_NBARRIER_THREADS
 #  define CONFIG_TESTING_OSTEST_NBARRIER_THREADS 8
-#endif
-
-/* Priority inheritance */
-
-#if defined(CONFIG_DEBUG_FEATURES) && defined(CONFIG_PRIORITY_INHERITANCE) && defined(CONFIG_SEM_PHDEBUG)
-#  define dump_nfreeholders(s) printf(s " nfreeholders: %d\n", sem_nfreeholders())
-#else
-#  define dump_nfreeholders(s)
 #endif
 
 /* If CONFIG_STDIO_LINEBUFFER is defined, the STDIO buffer will be flushed
@@ -152,6 +149,13 @@ int waitpid_test(void);
 int chroot_test(void);
 #endif
 
+/* cwd.c ********************************************************************/
+
+#if defined(CONFIG_FS_CWD_TRACKING) && !defined(CONFIG_DISABLE_MOUNTPOINT) && \
+    !defined(CONFIG_DISABLE_PSEUDOFS_OPERATIONS)
+int cwd_test(void);
+#endif
+
 /* caps.c *******************************************************************/
 
 #if defined(CONFIG_SCHED_CAPABILITIES) && defined(CONFIG_SCHED_WAITPID) && \
@@ -215,6 +219,12 @@ void cancel_test(void);
 void robust_test(void);
 #endif
 
+/* flockfile.c **************************************************************/
+
+#ifdef CONFIG_FILE_STREAM
+void flockfile_test(void);
+#endif
+
 /* timedwait.c **************************************************************/
 
 void timedwait_test(void);
@@ -249,9 +259,7 @@ void wdog_test(void);
 
 /* hrtimer.c ****************************************************************/
 
-#ifdef CONFIG_HRTIMER
 void hrtimer_test(void);
-#endif
 
 /* posixtimers.c ************************************************************/
 
@@ -292,6 +300,10 @@ void pthread_rwlock_cancel_test(void);
 void pthread_exit_test(void);
 #endif
 
+/* pthread_setstack.c *******************************************************/
+
+void pthread_setstack_test(void);
+
 /* pthread_cleanup.c ********************************************************/
 
 void pthread_cleanup_test(void);
@@ -305,6 +317,14 @@ void pthread_sigqueue_test(void);
 /* barrier.c ****************************************************************/
 
 void barrier_test(void);
+
+/* open_cancel.c ************************************************************/
+
+void open_cancel_test(void);
+
+/* accept_cancel.c **********************************************************/
+
+void accept_cancel_test(void);
 
 /* prioinherit.c ************************************************************/
 
@@ -330,14 +350,22 @@ int fork_test(void);
 
 void setjmp_test(void);
 
-/* smp_call.c ***************************************************************/
+/* cpu_call.c ***************************************************************/
 
 #ifdef CONFIG_SMP
-void smp_call_test(void);
+void cpu_call_test(void);
 
 /* intstack.c ***************************************************************/
 
 void intstack_test(void);
+
+/* smp_terminate.c **********************************************************/
+
+void smp_terminate_test(void);
+
+/* idletask.c ***************************************************************/
+
+void idletask_test(void);
 #endif
 
 /* spinlock.c ***************************************************************/
@@ -356,10 +384,8 @@ void perf_gettime_test(void);
 
 #if defined(CONFIG_DEBUG_FEATURES) && defined(CONFIG_PRIORITY_INHERITANCE) && defined(CONFIG_SEM_PHDEBUG)
 void sem_enumholders(FAR sem_t *sem);
-int sem_nfreeholders(void);
 #else
 #  define sem_enumholders(sem)
-#  define sem_nfreeholders()
 #endif
 
 /* nxevent.c ****************************************************************/

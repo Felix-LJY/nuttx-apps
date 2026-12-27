@@ -33,6 +33,7 @@
 #include <sched.h>
 #include <unistd.h>
 #include <stdlib.h>
+#include <string.h>
 #include <pthread.h>
 
 #include "ostest.h"
@@ -43,9 +44,9 @@
 
 /* HRTimer test constants */
 
-#define HRTIMER_TEST_RAND_ITER (64 * 2)               /* Random delay iterations */
-#define HRTIMER_TEST_CSECTION  (64)                   /* Critical section iterations */
-#define HRTIMER_TEST_THREAD_NR (CONFIG_SMP_NCPUS * 4) /* Test threads */
+#define HRTIMER_TEST_RAND_ITER (64 * 2)          /* Random delay iterations */
+#define HRTIMER_TEST_CSECTION  (64)              /* Critical section iterations */
+#define HRTIMER_TEST_THREAD_NR (CPU_SETSIZE * 4) /* Test threads */
 
 /* Tolerable latency for timer expiration
  *
@@ -775,11 +776,9 @@ static void hrtimer_test_cancel_periodic(FAR hrtimer_test_t *param)
 
 static void *hrtimer_test_thread(void *arg)
 {
-  hrtimer_test_t param =
-    {
-      0
-    };
+  hrtimer_test_t param;
 
+  memset(&param, 0, sizeof(param));
   hrtimer_init(&param.timer);
 
   /* Test one-shot timers with various delays */

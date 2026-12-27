@@ -75,6 +75,9 @@ if(CONFIG_INTERPRETERS_QUICKJS)
     -Wno-implicit-function-declaration
     -Wno-unused-function
     -Wno-format
+    -Wno-strict-prototypes
+    -Wno-unused-variable
+    -Wno-unused-but-set-variable
     -D__linux__
     -DCONFIG_VERSION=${QUICKJS_VERSION}
     -include
@@ -159,7 +162,7 @@ if(CONFIG_INTERPRETERS_QUICKJS)
     SOURCE_DIR ${CMAKE_CURRENT_LIST_DIR}/quickjs
     BINARY_DIR ${CMAKE_CURRENT_BINARY_DIR}/
     CMAKE_ARGS -DCONFIG_BIGNUM=${CONFIG_INTERPRETERS_QUICKJS_BIGNUM}
-               -DQUICKJS_VERSION=${QUICKJS_VERSION} -DAPPDIR=${NUTTX_APPS_DIR}
+               -DQUICKJS_VERSION=${QUICKJS_VERSION}
     TEST_COMMAND ""
     INSTALL_COMMAND "")
 

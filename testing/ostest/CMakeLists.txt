@@ -52,6 +52,12 @@ if(CONFIG_TESTING_OSTEST)
     endif()
   endif()
 
+  if(CONFIG_FS_CWD_TRACKING
+     AND NOT CONFIG_DISABLE_MOUNTPOINT
+     AND NOT CONFIG_DISABLE_PSEUDOFS_OPERATIONS)
+    list(APPEND SRCS cwd.c)
+  endif()
+
   if(NOT CONFIG_STDIO_DISABLE_BUFFERING)
     list(APPEND SRCS setvbuf.c)
   endif()
@@ -93,9 +99,12 @@ if(CONFIG_TESTING_OSTEST)
       timedmutex.c
       sem.c
       semtimed.c
-      barrier.c)
+      barrier.c
+      open_cancel.c
+      accept_cancel.c)
     list(APPEND SRCS timedwait.c pthread_rwlock.c pthread_rwlock_cancel.c
          schedlock.c)
+    list(APPEND SRCS pthread_setstack.c)
 
     if(CONFIG_TESTING_OSTEST_PTHREAD_SIGQUEUE)
       list(APPEND SRCS pthread_sigqueue.c)
@@ -123,6 +132,10 @@ if(CONFIG_TESTING_OSTEST)
 
     if(NOT CONFIG_PTHREAD_MUTEX_UNSAFE)
       list(APPEND SRCS robust.c)
+    endif()
+
+    if(CONFIG_FILE_STREAM)
+      list(APPEND SRCS flockfile.c)
     endif()
 
     if(CONFIG_PTHREAD_MUTEX_TYPES)
@@ -179,7 +192,7 @@ if(CONFIG_TESTING_OSTEST)
   endif()
 
   if(CONFIG_SMP)
-    list(APPEND SRCS smp_call.c intstack.c)
+    list(APPEND SRCS cpu_call.c intstack.c smp_terminate.c idletask.c)
   endif()
 
   if(CONFIG_SCHED_EVENTS AND CONFIG_BUILD_FLAT)
@@ -194,10 +207,7 @@ if(CONFIG_TESTING_OSTEST)
   endif()
 
   if(CONFIG_BUILD_FLAT)
-    list(APPEND SRCS wdog.c spinlock.c)
-    if(CONFIG_HRTIMER)
-      list(APPEND SRCS hrtimer.c)
-    endif()
+    list(APPEND SRCS wdog.c spinlock.c hrtimer.c)
   endif()
 
   set(OSTEST_SRCS ostest_main.c ${SRCS})

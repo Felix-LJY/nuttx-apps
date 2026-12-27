@@ -29,10 +29,12 @@
 #include <nuttx/mtd/mtd.h>
 #include <nuttx/version.h>
 
+#include <dirent.h>
 #include <endian.h>
 #include <errno.h>
 #include <fcntl.h>
 #include <inttypes.h>
+#include <limits.h>
 #include <pthread.h>
 #include <semaphore.h>
 #include <stdbool.h>
@@ -59,12 +61,36 @@
 #  include "netutils/netinit.h"
 #endif
 
+#ifdef CONFIG_SYSTEM_FASTBOOTD_MKGPT
+#  include <fsutils/mkgpt.h>
+#endif
+
 /****************************************************************************
  * Pre-processor Definitions
  ****************************************************************************/
 
-#define FASTBOOT_USBDEV             "/dev/fastboot"
-#define FASTBOOT_BLKDEV             "/dev/%s"
+/* Host libsparse (sparse_file_resparse) splits a chunk only when the
+ * remaining budget r is larger than len / 8 and rounds the split length
+ * down to the 4096-byte block size.  When len / 8 < r < 4096 the rounded
+ * split is zero, producing a zero-length data chunk that makes
+ * sparse_file_len() fail ("Sparse file is too large or invalid" on the
+ * host, reported as 4194303 KB on the device).  max-download-size is
+ * half of this buffer because the two halves alternate to overlap flash
+ * writes with downloads, and with len = max-download-size - 56 the
+ * window is empty iff len / 8 >= 4095, i.e. max-download-size >= 32816,
+ * i.e. SYSTEM_FASTBOOTD_DOWNLOAD_MAX >= 65632.
+ */
+
+#if CONFIG_SYSTEM_FASTBOOTD_DOWNLOAD_MAX / 2 < 32816
+#  error "SYSTEM_FASTBOOTD_DOWNLOAD_MAX must be >= 65632 (libsparse zero-length split window)"
+#endif
+
+#define FASTBOOT_DEV_DIR            "/dev"
+#define FASTBOOT_USBDEV             FASTBOOT_DEV_DIR "/fastboot"
+#define FASTBOOT_BLKDEV             FASTBOOT_DEV_DIR "/%s"
+#define FASTBOOT_HAS_SLOT_FMT       "has-slot:%.*s"
+#define FASTBOOT_SLOT_SUFFIX        "_a"
+#define FASTBOOT_SLOT_SUFFIX_LEN    (sizeof(FASTBOOT_SLOT_SUFFIX) - 1)
 
 #define FASTBOOT_EP_BULKIN_IDX      1
 #define FASTBOOT_EP_BULKOUT_IDX     2
@@ -107,9 +133,9 @@ struct fastboot_ctx_s;
 struct fastboot_var_s
 {
   FAR struct fastboot_var_s *next;
-  FAR const char *name;
   FAR const char *string;
   FAR const size_t *data;
+  char name[];
 };
 
 struct fastboot_sparse_header_s
@@ -186,6 +212,9 @@ struct fastboot_ctx_s
 
   uint64_t left;
   FAR void *handle;
+#ifdef CONFIG_BOARDCTL_UNIQUEID
+  char serialno[2 * CONFIG_BOARDCTL_UNIQUEID_SIZE + 1];
+#endif
   FAR void *download_buffer;
   FAR struct fastboot_var_s *varlist;
   CODE int (*upload_func)(FAR struct fastboot_ctx_s *);
@@ -223,6 +252,8 @@ static void fastboot_erase(FAR struct fastboot_ctx_s *ctx,
                            FAR const char *arg);
 static void fastboot_flash(FAR struct fastboot_ctx_s *ctx,
                            FAR const char *arg);
+static void fastboot_set_active(FAR struct fastboot_ctx_s *ctx,
+                                FAR const char *arg);
 static void fastboot_reboot(FAR struct fastboot_ctx_s *ctx,
                             FAR const char *arg);
 static void fastboot_reboot_bootloader(FAR struct fastboot_ctx_s *ctx,
@@ -236,6 +267,10 @@ static void fastboot_memdump(FAR struct fastboot_ctx_s *ctx,
                              FAR const char *arg);
 static void fastboot_filedump(FAR struct fastboot_ctx_s *ctx,
                               FAR const char *arg);
+#ifdef CONFIG_SYSTEM_FASTBOOTD_MKGPT
+static void fastboot_mkgpt(FAR struct fastboot_ctx_s *ctx,
+                           FAR const char *arg);
+#endif
 static void fastboot_flash_status(FAR struct fastboot_ctx_s *ctx,
                                   FAR const char *arg);
 #ifdef CONFIG_SYSTEM_FASTBOOTD_SHELL
@@ -290,6 +325,7 @@ static const struct fastboot_cmd_s g_fast_cmd[] =
   { "download:",          fastboot_download         },
   { "erase:",             fastboot_erase            },
   { "flash:",             fastboot_flash            },
+  { "set_active:",        fastboot_set_active       },
   { "reboot-bootloader",  fastboot_reboot_bootloader},
   { "reboot",             fastboot_reboot           },
   { "oem",                fastboot_oem              },
@@ -301,6 +337,9 @@ static const struct fastboot_cmd_s g_oem_cmd[] =
   { "filedump",           fastboot_filedump         },
   { "flash",              fastboot_flash_status     },
   { "memdump",            fastboot_memdump          },
+#ifdef CONFIG_SYSTEM_FASTBOOTD_MKGPT
+  { "mkgpt",              fastboot_mkgpt            },
+#endif
 #ifdef CONFIG_SYSTEM_FASTBOOTD_SHELL
   { "shell",              fastboot_shell            },
 #endif
@@ -783,6 +822,12 @@ static void fastboot_getvar(FAR struct fastboot_ctx_s *ctx,
   fastboot_okay(ctx, "");
 }
 
+static void fastboot_set_active(FAR struct fastboot_ctx_s *ctx,
+                                FAR const char *arg)
+{
+  fastboot_fail(ctx, "Not supported");
+}
+
 static void fastboot_reboot(FAR struct fastboot_ctx_s *ctx,
                             FAR const char *arg)
 {
@@ -1084,6 +1129,62 @@ static void fastboot_flash_status(FAR struct fastboot_ctx_s *ctx,
     }
 }
 
+#ifdef CONFIG_SYSTEM_FASTBOOTD_MKGPT
+/* Usage(host):
+ *   fastboot oem mkgpt <dev>
+ *
+ * Example
+ *   fastboot stage part.cfg
+ *   fastboot oem mkgpt mmcsd0
+ *   fastboot reboot-bootloader
+ */
+
+static void fastboot_mkgpt(FAR struct fastboot_ctx_s *ctx,
+                           FAR const char *arg)
+{
+  FAR char *text;
+  char blkdev[PATH_MAX];
+  size_t staged;
+  int ret;
+
+  if (arg == NULL || arg[0] == '\0')
+    {
+      fastboot_fail(ctx, "device required");
+      return;
+    }
+
+  staged = ctx->download_size;
+  ctx->download_size = 0;
+
+  if (staged == 0)
+    {
+      fastboot_fail(ctx, "no staged data");
+      return;
+    }
+
+  if (staged >= ctx->download_max)
+    {
+      fastboot_fail(ctx, "too large");
+      return;
+    }
+
+  text = (FAR char *)ctx->download_buffer +
+         ctx->download_half * ctx->download_max;
+
+  snprintf(blkdev, PATH_MAX, FASTBOOT_BLKDEV, arg);
+
+  text[staged] = '\0';
+  ret = mkgpt_format(blkdev, text);
+  if (ret < 0)
+    {
+      fastboot_fail(ctx, ret == -EINVAL ? "parse error" : "write error");
+      return;
+    }
+
+  fastboot_okay(ctx, "GPT written; reboot required");
+}
+#endif
+
 static void fastboot_oem(FAR struct fastboot_ctx_s *ctx, FAR const char *arg)
 {
   size_t ncmds = nitems(g_oem_cmd);
@@ -1212,32 +1313,141 @@ static void fastboot_publish(FAR struct fastboot_ctx_s *ctx,
                              FAR const size_t *data)
 {
   FAR struct fastboot_var_s *var;
+  size_t len;
 
-  var = malloc(sizeof(*var));
+  len = strlen(name) + 1;
+  var = malloc(sizeof(*var) + len);
   if (var == NULL)
     {
       fb_err("ERROR: Could not allocate the memory.\n");
       return;
     }
 
-  var->name = name;
+  memcpy(var->name, name, len);
   var->string = string;
   var->data = data;
   var->next = ctx->varlist;
   ctx->varlist = var;
 }
 
+#ifdef CONFIG_BOARDCTL_SLOT_INFO
+static FAR const char *fastboot_current_slot(void)
+{
+  struct boardioc_slot_info_s sinfo;
+
+  memset(&sinfo, 0, sizeof(sinfo));
+  if (boardctl(BOARDIOC_SLOT_INFO, (uintptr_t)&sinfo) != 0)
+    {
+      return NULL;
+    }
+
+  switch (BOARDIOC_ACTIVE_SLOT(&sinfo))
+    {
+      case BOARDIOC_ACTIVE_SLOT_A:
+        return "a";
+      case BOARDIOC_ACTIVE_SLOT_B:
+        return "b";
+      default:
+        return NULL;
+    }
+}
+
+static FAR char *fastboot_has_slot(FAR DIR *dir, FAR char *name,
+                                  size_t namesize)
+{
+  FAR struct dirent *entry;
+
+  while ((entry = readdir(dir)) != NULL)
+    {
+      int len;
+
+      len = strlen(entry->d_name);
+      if (len <= FASTBOOT_SLOT_SUFFIX_LEN ||
+          strcmp(entry->d_name + len - FASTBOOT_SLOT_SUFFIX_LEN,
+                 FASTBOOT_SLOT_SUFFIX) != 0)
+        {
+          continue;
+        }
+
+      len -= FASTBOOT_SLOT_SUFFIX_LEN;
+      snprintf(name, namesize, FASTBOOT_DEV_DIR "/%.*s",
+               len, entry->d_name);
+      if (access(name, F_OK) == 0)
+        {
+          continue;
+        }
+
+      snprintf(name, namesize, FASTBOOT_HAS_SLOT_FMT,
+               len, entry->d_name);
+      return name;
+    }
+
+  return NULL;
+}
+
+#else
+static FAR const char *fastboot_current_slot(void)
+{
+  return NULL;
+}
+#endif
+
 static void fastboot_create_publish(FAR struct fastboot_ctx_s *ctx,
                                     size_t nctx)
 {
+#ifdef CONFIG_BOARDCTL_UNIQUEID
+  uint8_t uid[CONFIG_BOARDCTL_UNIQUEID_SIZE];
+  int i;
+#endif
+  FAR const char *slot;
+
+  slot = fastboot_current_slot();
   for (; nctx-- > 0; ctx++)
     {
       fastboot_publish(ctx, "product", "NuttX", NULL);
       fastboot_publish(ctx, "kernel", "NuttX", NULL);
       fastboot_publish(ctx, "version", CONFIG_VERSION_STRING, NULL);
-      fastboot_publish(ctx, "slot-count", "1", NULL);
       fastboot_publish(ctx, "max-download-size", NULL,
                        &ctx->download_max);
+#ifdef CONFIG_BOARDCTL_UNIQUEID
+      memset(uid, 0, sizeof(uid));
+
+      if (boardctl(BOARDIOC_UNIQUEID, (uintptr_t)uid) == 0)
+        {
+          for (i = 0; i < CONFIG_BOARDCTL_UNIQUEID_SIZE; i++)
+            {
+              snprintf(&ctx->serialno[2 * i], 3, "%02X", uid[i]);
+            }
+
+          fastboot_publish(ctx, "serialno", ctx->serialno, NULL);
+        }
+#endif
+
+      fastboot_publish(ctx, "slot-count", slot ? "2" : "1", NULL);
+
+#ifdef CONFIG_BOARDCTL_SLOT_INFO
+      if (slot)
+        {
+          FAR DIR *dir;
+          char name[sizeof(FASTBOOT_HAS_SLOT_FMT) + NAME_MAX];
+
+          fastboot_publish(ctx, "current-slot", slot, NULL);
+
+          dir = opendir(FASTBOOT_DEV_DIR);
+          if (dir == NULL)
+            {
+              fb_err("opendir %s failed %d\n", FASTBOOT_DEV_DIR, errno);
+              continue;
+            }
+
+          while (fastboot_has_slot(dir, name, sizeof(name)) != NULL)
+            {
+              fastboot_publish(ctx, name, "yes", NULL);
+            }
+
+          closedir(dir);
+        }
+#endif
     }
 }
 

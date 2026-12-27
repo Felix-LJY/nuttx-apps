@@ -31,8 +31,10 @@ if(CONFIG_BENCHMARK_COREMARK)
   if(NOT EXISTS ${COREMARKAPP_DIR})
     FetchContent_Declare(
       coremark_fetch
-      URL https://github.com/eembc/coremark/archive/main.zip SOURCE_DIR
-          ${CMAKE_CURRENT_LIST_DIR}/coremark BINARY_DIR
+      URL https://github.com/eembc/coremark/archive/1f483d5b8316753a742cbf5590caf5bd0a4e4777.zip
+          SOURCE_DIR
+          ${CMAKE_CURRENT_LIST_DIR}/coremark
+          BINARY_DIR
           ${NUTTX_BINARY_DIR}/apps/benchmarks/coremark/coremark
       DOWNLOAD_NO_PROGRESS true
       TIMEOUT 30)
@@ -47,8 +49,8 @@ if(CONFIG_BENCHMARK_COREMARK)
     set(COREMARK_NTHREADS ${CONFIG_COREMARK_MULTITHREAD_COUNT})
   endif()
 
-  if(CONFIG_SMP_NCPUS)
-    set(COREMARK_NTHREADS ${CONFIG_SMP_NCPUS})
+  if(CONFIG_SMP)
+    set(COREMARK_NTHREADS ${CONFIG_NCPUS})
   else()
     set(COREMARK_NTHREADS 1)
   endif()
@@ -66,8 +68,8 @@ if(CONFIG_BENCHMARK_COREMARK)
   if(CONFIG_COREMARK_MULTITHREAD_OVERRIDE)
     set(COREMARK_NTHREADS ${CONFIG_COREMARK_MULTITHREAD_COUNT})
   else()
-    if(CONFIG_SMP_NCPUS)
-      set(COREMARK_NTHREADS ${CONFIG_SMP_NCPUS})
+    if(CONFIG_SMP)
+      set(COREMARK_NTHREADS ${CONFIG_NCPUS})
     else()
       set(COREMARK_NTHREADS 1)
     endif()

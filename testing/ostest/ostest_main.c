@@ -81,9 +81,12 @@ static const char *g_argv[NARGS + 1] =
 };
 #endif
 
-static struct mallinfo g_mmbefore;
-static struct mallinfo g_mmprevious;
-static struct mallinfo g_mmafter;
+static DEFINE_PER_CPU_BSS_BMP(struct mallinfo, g_mmbefore);
+#define g_mmbefore this_cpu_var_bmp(g_mmbefore)
+static DEFINE_PER_CPU_BSS_BMP(struct mallinfo, g_mmprevious);
+#define g_mmprevious this_cpu_var_bmp(g_mmprevious)
+static DEFINE_PER_CPU_BSS_BMP(struct mallinfo, g_mmafter);
+#define g_mmafter this_cpu_var_bmp(g_mmafter)
 
 #ifndef CONFIG_DISABLE_ENVIRON
 static const char g_var1_name[]    = "Variable1";
@@ -141,10 +144,6 @@ static void check_test_memory_usage(void)
   /* Set up for the next test */
 
   g_mmprevious = g_mmafter;
-
-  /* If so enabled, show the use of priority inheritance resources */
-
-  dump_nfreeholders("user_main:");
 }
 
 /****************************************************************************
@@ -207,6 +206,60 @@ static void show_environment(bool var1_valid, bool var2_valid,
   show_variable(g_var2_name, g_var2_value, var2_valid);
   show_variable(g_var3_name, g_var3_value, var3_valid);
 }
+
+/****************************************************************************
+ * Name: setenv_empty_case
+ ****************************************************************************/
+
+static int setenv_empty_case(FAR const char *label, FAR const char *initial,
+                             int overwrite, FAR const char *expected)
+{
+  static const char name[] = "OSTEST_EMPTY";
+  FAR const char *value;
+  bool ok;
+  int ret;
+
+  if (initial != NULL)
+    {
+      ok = setenv(name, initial, 1) == 0;
+    }
+  else
+    {
+      ok = getenv(name) == NULL;
+    }
+
+  ret = setenv(name, "", overwrite);
+  value = getenv(name);
+  ok = ok && ret == 0 && value != NULL && strcmp(value, expected) == 0;
+  unsetenv(name);
+
+  if (ok)
+    {
+      printf("setenv_test: %s: PASS\n", label);
+      return 0;
+    }
+
+  printf("setenv_test: %s: FAIL\n", label);
+  return 1;
+}
+
+/****************************************************************************
+ * Name: setenv_empty_test
+ ****************************************************************************/
+
+static void setenv_empty_test(void)
+{
+  int errors = 0;
+
+  errors += setenv_empty_case("empty-new-overwrite", NULL, 1, "");
+  errors += setenv_empty_case("empty-add-nooverwrite", NULL, 0, "");
+  errors += setenv_empty_case("empty-replace", "old", 1, "");
+  errors += setenv_empty_case("empty-keep", "old", 0, "old");
+
+  printf("setenv_test: %d errors\n", errors);
+  FFLUSH();
+  ASSERT(errors == 0);
+}
 #else
 #  define show_environment()
 #endif
@@ -245,6 +298,16 @@ static int user_main(int argc, char *argv[])
 #ifdef CONFIG_ARCH_HAVE_FORK
   printf("\nuser_main: fork() test\n");
   fork_test();
+  check_test_memory_usage();
+#endif
+
+#ifndef CONFIG_DISABLE_PTHREAD
+  printf("\nuser_main: open cancellation test\n");
+  open_cancel_test();
+  check_test_memory_usage();
+
+  printf("\nuser_main: accept cancellation test\n");
+  accept_cancel_test();
   check_test_memory_usage();
 #endif
 
@@ -337,6 +400,7 @@ static int user_main(int argc, char *argv[])
 
   clearenv();
   show_environment(false, false, false);
+  setenv_empty_test();
   check_test_memory_usage();
 #endif
 
@@ -426,6 +490,20 @@ static int user_main(int argc, char *argv[])
       check_test_memory_usage();
 #endif
 
+#if defined(CONFIG_FS_CWD_TRACKING) && !defined(CONFIG_DISABLE_MOUNTPOINT) && \
+    !defined(CONFIG_DISABLE_PSEUDOFS_OPERATIONS)
+      /* Check the current directory of the task group */
+
+      printf("\nuser_main: current directory test\n");
+      if (cwd_test() != 0)
+        {
+          printf("user_main: ERROR current directory test failed\n");
+          ASSERT(false);
+        }
+
+      check_test_memory_usage();
+#endif
+
 #if defined(CONFIG_SCHED_CAPABILITIES) && defined(CONFIG_SCHED_WAITPID) && \
     !defined(CONFIG_BUILD_KERNEL)
       /* Check process capabilities */
@@ -501,6 +579,12 @@ static int user_main(int argc, char *argv[])
       robust_test();
       check_test_memory_usage();
 #endif
+
+#ifdef CONFIG_FILE_STREAM
+      printf("\nuser_main: flockfile test\n");
+      flockfile_test();
+      check_test_memory_usage();
+#endif
 #endif
 
 #ifndef CONFIG_DISABLE_PTHREAD
@@ -550,6 +634,12 @@ static int user_main(int argc, char *argv[])
 
       printf("\nuser_main: pthread_rwlock_cancel test\n");
       pthread_rwlock_cancel_test();
+      check_test_memory_usage();
+
+      /* Verify pthread_attr_setstack() and a stack that is not aligned */
+
+      printf("\nuser_main: pthread_setstack test\n");
+      pthread_setstack_test();
       check_test_memory_usage();
 
 #if CONFIG_TLS_NCLEANUP > 0
@@ -647,11 +737,9 @@ static int user_main(int argc, char *argv[])
 
       /* Verify hrtimer */
 
-#  ifdef CONFIG_HRTIMER
       printf("\nuser_main: hrtimer test\n");
       hrtimer_test();
       check_test_memory_usage();
-#  endif
 #endif
 
 #if !defined(CONFIG_DISABLE_POSIX_TIMERS) && \
@@ -713,9 +801,15 @@ static int user_main(int argc, char *argv[])
       check_test_memory_usage();
 #endif
 
+#ifdef CONFIG_SMP
+      printf("\nuser_main: IDLE task test\n");
+      idletask_test();
+      check_test_memory_usage();
+#endif
+
 #if defined(CONFIG_SMP) && defined(CONFIG_BUILD_FLAT)
       printf("\nuser_main: smp call test\n");
-      smp_call_test();
+      cpu_call_test();
 #endif
 
 #if defined(CONFIG_SMP) && defined(CONFIG_BUILD_FLAT) && \
@@ -723,6 +817,12 @@ static int user_main(int argc, char *argv[])
     defined(CONFIG_ARCH_INTERRUPTSTACK) && CONFIG_ARCH_INTERRUPTSTACK > 3
       printf("\nuser_main: interrupt stack test\n");
       intstack_test();
+#endif
+
+#ifdef CONFIG_SMP
+      printf("\nuser_main: smp terminate test\n");
+      smp_terminate_test();
+      check_test_memory_usage();
 #endif
 
 #if defined(CONFIG_SCHED_EVENTS) && defined(CONFIG_BUILD_FLAT)

@@ -46,6 +46,7 @@
 #include <errno.h>
 #include <nuttx/debug.h>
 #include <nuttx/lib/lib.h>
+#include <nuttx/syslog/syslog.h>
 
 #ifdef CONFIG_LIBC_PASSWD_FILE
 #  include <pwd.h>
@@ -98,6 +99,7 @@
 #define LSFLAGS_RECURSIVE     4
 #define LSFLAGS_UID_GID       8
 #define LSFLAGS_HUMANREADBLE  16
+#define LSFLAGS_NLINKS        32
 
 #define KB                   (1UL << 10)
 #define MB                   (1UL << 20)
@@ -413,7 +415,8 @@ static int ls_handler(FAR struct nsh_vtbl_s *vtbl, FAR const char *dirpath,
 
   /* Check if any options will require that we stat the file */
 
-  if ((lsflags & (LSFLAGS_SIZE | LSFLAGS_LONG | LSFLAGS_UID_GID)) != 0)
+  if ((lsflags & (LSFLAGS_SIZE | LSFLAGS_LONG | LSFLAGS_UID_GID |
+                  LSFLAGS_NLINKS)) != 0)
     {
       struct stat buf;
 
@@ -586,6 +589,13 @@ static int ls_handler(FAR struct nsh_vtbl_s *vtbl, FAR const char *dirpath,
 
           nsh_output(vtbl, " %s", details);
         }
+
+#ifdef CONFIG_FS_LINKS
+      if ((lsflags & LSFLAGS_NLINKS) != 0)
+        {
+          nsh_output(vtbl, "%4u", (unsigned int)buf.st_nlink);
+        }
+#endif
 
 #ifdef CONFIG_SCHED_USER_IDENTITY
       if ((lsflags & LSFLAGS_UID_GID) != 0)
@@ -1073,7 +1083,7 @@ int cmd_chown(FAR struct nsh_vtbl_s *vtbl, int argc, FAR char **argv)
  * Name: cmd_dmesg
  ****************************************************************************/
 
-#if defined(CONFIG_SYSLOG_DEVPATH) && !defined(CONFIG_NSH_DISABLE_DMESG)
+#if defined(CONFIG_RAMLOG_DEVPATH) && !defined(CONFIG_NSH_DISABLE_DMESG)
 int cmd_dmesg(FAR struct nsh_vtbl_s *vtbl, int argc, FAR char **argv)
 {
   int ret = ERROR;
@@ -1085,19 +1095,20 @@ int cmd_dmesg(FAR struct nsh_vtbl_s *vtbl, int argc, FAR char **argv)
       switch (option)
         {
           case 'c':
-            ret = nsh_catfile(vtbl, argv[0], CONFIG_SYSLOG_DEVPATH);
+            ret = nsh_catfile_oflags(vtbl, argv[0], CONFIG_RAMLOG_DEVPATH,
+                                     O_RDONLY | O_CLOEXEC | O_NONBLOCK);
 
             /* Go through */
 
           case 'C':
-            fd = open(CONFIG_SYSLOG_DEVPATH, O_RDONLY);
+            fd = open(CONFIG_RAMLOG_DEVPATH, O_RDONLY);
             if (fd < 0)
               {
                 nsh_error(vtbl, g_fmtcmdfailed, argv[0], "open", NSH_ERRNO);
                 return fd;
               }
 
-            ret = ioctl(fd, BIOC_FLUSH, 0);
+            ret = ioctl(fd, SYSLOGIOC_CLEAR, 0);
             if (ret < 0)
               {
                 nsh_error(vtbl, g_fmtcmdfailed, argv[0], "ioctl", NSH_ERRNO);
@@ -1109,7 +1120,8 @@ int cmd_dmesg(FAR struct nsh_vtbl_s *vtbl, int argc, FAR char **argv)
     }
   else
     {
-      ret = nsh_catfile(vtbl, argv[0], CONFIG_SYSLOG_DEVPATH);
+      ret = nsh_catfile_oflags(vtbl, argv[0], CONFIG_RAMLOG_DEVPATH,
+                               O_RDONLY | O_CLOEXEC | O_NONBLOCK);
     }
 
   return ret;
@@ -1812,7 +1824,8 @@ int cmd_ls(FAR struct nsh_vtbl_s *vtbl, int argc, FAR char **argv)
       switch (option)
         {
           case 'l':
-            lsflags |= (LSFLAGS_SIZE | LSFLAGS_LONG | LSFLAGS_UID_GID);
+            lsflags |= (LSFLAGS_SIZE | LSFLAGS_LONG | LSFLAGS_UID_GID |
+                        LSFLAGS_NLINKS);
             break;
 
           case 'R':
@@ -2179,6 +2192,13 @@ int cmd_mkdir(FAR struct nsh_vtbl_s *vtbl, int argc, FAR char **argv)
   if (fullpath != NULL)
     {
       FAR char *slash = parent ? fullpath : "";
+
+      /* Do not mkdir a root directory, as it must exist.  */
+
+      while (*slash == '/')
+        {
+          slash++;
+        }
 
       for (; ; )
         {
@@ -2658,35 +2678,76 @@ int cmd_readlink(FAR struct nsh_vtbl_s *vtbl, int argc, FAR char **argv)
  ****************************************************************************/
 
 #if defined(NSH_HAVE_DIROPTS) && !defined(CONFIG_NSH_DISABLE_RM)
-static int unlink_recursive(FAR char *path, FAR struct stat *stat)
+struct rm_context_s
 {
+  FAR struct nsh_vtbl_s *vtbl;
+  FAR const char *cmd;
+  FAR char *path;              /* Path being removed */
+  struct stat stat;
+  bool force;
+};
+
+/* Report that ctx->path could not be removed; -f ignores entries that do
+ * not exist.
+ */
+
+static int rm_error(FAR struct rm_context_s *ctx)
+{
+  /* nsh_error() refers to vtbl by name without variadic macros */
+
+  FAR struct nsh_vtbl_s *vtbl = ctx->vtbl;
+
+  if (ctx->force && errno == ENOENT)
+    {
+      return OK;
+    }
+
+  nsh_error(vtbl, g_fmtcmdfailed, ctx->cmd, ctx->path, NSH_ERRNO);
+  return ERROR;
+}
+
+/* Remove ctx->path.  Each failure is reported with its path and the walk
+ * goes on with the other entries.  A directory that still holds an entry
+ * is left in place without a second report.
+ */
+
+static int unlink_recursive(FAR struct rm_context_s *ctx)
+{
+  FAR char *path = ctx->path;
   struct dirent *d;
+  bool failed = false;
+  size_t base;
   size_t len;
   int ret;
   DIR *dp;
 
-  ret = lstat(path, stat);
-  if (ret < 0)
+  if (lstat(path, &ctx->stat) < 0)
     {
-      return ret;
+      return rm_error(ctx);
     }
 
-  if (!S_ISDIR(stat->st_mode))
+  if (!S_ISDIR(ctx->stat.st_mode))
     {
-      return unlink(path);
+      return unlink(path) < 0 ? rm_error(ctx) : OK;
     }
 
   dp = opendir(path);
   if (dp == NULL)
     {
-      return -1;
+      return rm_error(ctx);
     }
 
+  /* Drop a trailing slash, but keep "/" itself.  The entries are appended
+   * at base, after the slash of "/".
+   */
+
   len = strlen(path);
-  if (len > 0 && path[len - 1] == '/')
+  if (len > 1 && path[len - 1] == '/')
     {
       path[--len] = '\0';
     }
+
+  base = path[len - 1] == '/' ? len - 1 : len;
 
   while ((d = readdir(dp)) != NULL)
     {
@@ -2695,23 +2756,32 @@ static int unlink_recursive(FAR char *path, FAR struct stat *stat)
           continue;
         }
 
-      snprintf(&path[len], PATH_MAX - len, "/%s", d->d_name);
-      ret = unlink_recursive(path, stat);
-      if (ret < 0)
+      ret = snprintf(&path[base], PATH_MAX - base, "/%s", d->d_name);
+      if ((size_t)ret >= PATH_MAX - base)
         {
-          closedir(dp);
-          return ret;
+          errno = ENAMETOOLONG;
+          rm_error(ctx);
+          failed = true;
+        }
+      else if (unlink_recursive(ctx) < 0)
+        {
+          failed = true;
         }
     }
 
+  path[len] = '\0';
   ret = closedir(dp);
-  if (ret >= 0)
+  if (failed)
     {
-      path[len] = '\0';
-      ret = rmdir(path);
+      return ERROR;
     }
 
-  return ret;
+  if (ret < 0)
+    {
+      return rm_error(ctx);
+    }
+
+  return rmdir(path) < 0 ? rm_error(ctx) : OK;
 }
 
 int cmd_rm(FAR struct nsh_vtbl_s *vtbl, int argc, FAR char **argv)
@@ -2719,7 +2789,6 @@ int cmd_rm(FAR struct nsh_vtbl_s *vtbl, int argc, FAR char **argv)
   bool recursive = false;
   bool force = false;
   FAR char *fullpath;
-  struct stat stat;
   int ret = ERROR;
   int c;
 
@@ -2761,25 +2830,36 @@ int cmd_rm(FAR struct nsh_vtbl_s *vtbl, int argc, FAR char **argv)
     {
       if (recursive)
         {
-          FAR char *buf = lib_get_pathbuffer();
+          struct rm_context_s ctx;
 
-          strlcpy(buf, fullpath, PATH_MAX);
-          ret = unlink_recursive(buf, &stat);
-          lib_put_pathbuffer(buf);
+          ctx.path = lib_get_pathbuffer();
+          if (ctx.path == NULL)
+            {
+              nsh_error(vtbl, g_fmtcmdoutofmemory, argv[0]);
+              nsh_freefullpath(fullpath);
+              return ERROR;
+            }
+
+          ctx.vtbl  = vtbl;
+          ctx.cmd   = argv[0];
+          ctx.force = force;
+          strlcpy(ctx.path, fullpath, PATH_MAX);
+          ret = unlink_recursive(&ctx);
+          lib_put_pathbuffer(ctx.path);
         }
       else
         {
           ret = unlink(fullpath);
-        }
+          if (ret < 0 && force && errno == ENOENT)
+            {
+              ret = 0;
+            }
 
-      if (force && errno == ENOENT)
-        {
-          ret = 0;
-        }
-
-      if (ret < 0)
-        {
-          nsh_error(vtbl, g_fmtcmdfailed, argv[0], "unlink", NSH_ERRNO);
+          if (ret < 0)
+            {
+              nsh_error(vtbl, g_fmtcmdfailed, argv[0], fullpath,
+                        NSH_ERRNO);
+            }
         }
 
       nsh_freefullpath(fullpath);
@@ -2823,9 +2903,7 @@ int cmd_rmdir(FAR struct nsh_vtbl_s *vtbl, int argc, FAR char **argv)
 #if !defined(CONFIG_NSH_DISABLESCRIPT) && !defined(CONFIG_NSH_DISABLE_SOURCE)
 int cmd_source(FAR struct nsh_vtbl_s *vtbl, int argc, FAR char **argv)
 {
-  UNUSED(argc);
-
-  return nsh_script(vtbl, argv[0], argv[1], true);
+  return nsh_script(vtbl, argc, argv, true);
 }
 #endif
 

@@ -25,7 +25,7 @@
  ****************************************************************************/
 
 #include <nuttx/config.h>
-#include <nuttx/note/noteram_driver.h>
+#include <nuttx/note/note_driver.h>
 
 #include <fcntl.h>
 #include <stdbool.h>
@@ -43,25 +43,6 @@
 #define TRACE_DUMP_BUFFER_SIZE 1024
 
 /****************************************************************************
- * Name: note_ioctl
- ****************************************************************************/
-
-static void note_ioctl(int cmd, unsigned long arg)
-{
-  int notefd;
-
-  notefd = open("/dev/note/ram", O_RDONLY);
-  if (notefd < 0)
-    {
-      fprintf(stderr, "trace: cannot open /dev/note/ram\n");
-      return;
-    }
-
-  ioctl(notefd, cmd, arg);
-  close(notefd);
-}
-
-/****************************************************************************
  * Public Functions
  ****************************************************************************/
 
@@ -73,32 +54,17 @@ static void note_ioctl(int cmd, unsigned long arg)
  *
  ****************************************************************************/
 
-int trace_dump(FAR const char *filename, FAR FILE *out, bool binary)
+int trace_dump(int fd, FAR FILE *out, bool binary)
 {
   uint8_t *tracedata = NULL;
-  char path[PATH_MAX];
   int ret;
-  int fd;
-
-  /* Open note for read */
-
-  snprintf(path, sizeof(path), "/dev/note/%s", filename);
-  fd = open(path, O_RDONLY);
-  if (fd < 0)
-    {
-      fprintf(stderr, "trace: cannot open %s\n", path);
-      return ERROR;
-    }
 
   if (binary)
     {
-      unsigned int mode = NOTERAM_MODE_READ_BINARY;
-
-      ret = ioctl(fd, NOTERAM_SETREADMODE, &mode);
+      ret = ioctl(fd, NOTE_SETREADMODE, NOTE_MODE_READ_BINARY);
       if (ret < 0)
         {
           fprintf(stderr, "trace: cannot set read mode\n");
-          close(fd);
           return ERROR;
         }
     }
@@ -107,7 +73,6 @@ int trace_dump(FAR const char *filename, FAR FILE *out, bool binary)
   if (tracedata == NULL)
     {
       fprintf(stderr, "trace: cannot allocate memory\n");
-      close(fd);
       return ERROR;
     }
 
@@ -129,9 +94,6 @@ int trace_dump(FAR const char *filename, FAR FILE *out, bool binary)
       fwrite(tracedata, 1, ret, out);
     }
 
-  /* Close note */
-
-  close(fd);
   free(tracedata);
   return ret;
 }
@@ -144,9 +106,9 @@ int trace_dump(FAR const char *filename, FAR FILE *out, bool binary)
  *
  ****************************************************************************/
 
-void trace_dump_clear(void)
+void trace_dump_clear(int fd)
 {
-  note_ioctl(NOTERAM_CLEAR, 0);
+  ioctl(fd, NOTE_CLEAR, 0);
 }
 
 /****************************************************************************
@@ -157,13 +119,13 @@ void trace_dump_clear(void)
  *
  ****************************************************************************/
 
-bool trace_dump_get_overwrite(void)
+bool trace_dump_get_overwrite(int fd)
 {
   unsigned int mode = 0;
 
-  note_ioctl(NOTERAM_GETMODE, (unsigned long)&mode);
+  ioctl(fd, NOTE_GETMODE, (unsigned long)&mode);
 
-  return mode == NOTERAM_MODE_OVERWRITE_ENABLE;
+  return mode == NOTE_MODE_OVERWRITE_ENABLE;
 }
 
 /****************************************************************************
@@ -174,12 +136,12 @@ bool trace_dump_get_overwrite(void)
  *
  ****************************************************************************/
 
-void trace_dump_set_overwrite(bool enable)
+void trace_dump_set_overwrite(int fd, bool enable)
 {
   unsigned int mode;
 
-  mode = enable ? NOTERAM_MODE_OVERWRITE_ENABLE :
-                  NOTERAM_MODE_OVERWRITE_DISABLE;
+  mode = enable ? NOTE_MODE_OVERWRITE_ENABLE :
+                  NOTE_MODE_OVERWRITE_DISABLE;
 
-  note_ioctl(NOTERAM_SETMODE, (unsigned long)&mode);
+  ioctl(fd, NOTE_SETMODE, (unsigned long)&mode);
 }

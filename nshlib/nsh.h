@@ -477,8 +477,7 @@
 #endif
 
 #undef HAVE_IRQINFO
-#if !defined(CONFIG_DISABLE_MOUNTPOINT) && defined(CONFIG_FS_PROCFS) && \
-     defined(CONFIG_SCHED_IRQMONITOR)
+#ifdef CONFIG_SCHED_IRQMONITOR_PROCFS
 #  define HAVE_IRQINFO            1
 #endif
 
@@ -650,6 +649,15 @@ struct nsh_parser_s
 
 #ifndef CONFIG_NSH_DISABLESCRIPT
   uint8_t  np_flags;     /* See nsh_npflags_e above */
+
+#  ifdef CONFIG_NSH_SCRIPT_POSITIONAL_ARGS
+  /* Positional parameters of the running script ($0..$9, $#, $*, $@) */
+
+  int      np_argc;      /* Number of parameters, $0 included */
+  FAR char **np_argv;    /* Parameter values */
+  FAR char *np_argcstr;  /* $#: number of parameters, $0 excluded */
+  FAR char *np_argstr;   /* $* and $@: parameters joined by spaces */
+#  endif
 #endif
 #ifndef CONFIG_NSH_DISABLEBG
   int      np_nice;      /* "nice" value applied to last background cmd */
@@ -779,8 +787,8 @@ void nsh_aliasfree(FAR struct nsh_vtbl_s *vtbl,
 #endif
 
 #ifndef CONFIG_NSH_DISABLESCRIPT
-int nsh_script(FAR struct nsh_vtbl_s *vtbl, FAR const char *cmd,
-               FAR const char *path, bool log);
+int nsh_script(FAR struct nsh_vtbl_s *vtbl,
+               int argc, FAR char **argv, bool log);
 #ifdef CONFIG_ETC_ROMFS
 int nsh_sysinitscript(FAR struct nsh_vtbl_s *vtbl);
 int nsh_initscript(FAR struct nsh_vtbl_s *vtbl);
@@ -838,6 +846,9 @@ int nsh_dropbearstart(void);
 /* Application interface */
 
 int nsh_command(FAR struct nsh_vtbl_s *vtbl, int argc, FAR char *argv[]);
+int nsh_execute(FAR struct nsh_vtbl_s *vtbl, int argc, FAR char *argv[],
+                FAR const struct nsh_param_s *param);
+int nsh_saveresult(FAR struct nsh_vtbl_s *vtbl, int status);
 
 #ifdef CONFIG_NSH_BUILTIN_APPS
 int nsh_builtin(FAR struct nsh_vtbl_s *vtbl, FAR const char *cmd,
@@ -991,7 +1002,7 @@ int cmd_irqinfo(FAR struct nsh_vtbl_s *vtbl, int argc, FAR char **argv);
 #ifndef CONFIG_NSH_DISABLE_DU
   int cmd_du(FAR struct nsh_vtbl_s *vtbl, int argc, FAR char **argv);
 #endif
-#if defined(CONFIG_SYSLOG_DEVPATH) && !defined(CONFIG_NSH_DISABLE_DMESG)
+#if defined(CONFIG_RAMLOG_DEVPATH) && !defined(CONFIG_NSH_DISABLE_DMESG)
   int cmd_dmesg(FAR struct nsh_vtbl_s *vtbl, int argc, FAR char **argv);
 #endif
 #if !defined(CONFIG_NSH_DISABLE_READLINK) && defined(CONFIG_FS_LINKS)
@@ -1325,6 +1336,8 @@ FAR const char *nsh_extmatch_getname(int index);
 #ifdef NSH_HAVE_CATFILE
 int nsh_catfile(FAR struct nsh_vtbl_s *vtbl, FAR const char *cmd,
                 FAR const char *filepath);
+int nsh_catfile_oflags(FAR struct nsh_vtbl_s *vtbl, FAR const char *cmd,
+                       FAR const char *filepath, int oflags);
 #endif
 
 /****************************************************************************

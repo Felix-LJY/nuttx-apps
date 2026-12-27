@@ -27,6 +27,7 @@
 #include <nuttx/config.h>
 
 #include <assert.h>
+#include <nuttx/percpu.h>
 #include <pthread.h>
 #include <sched.h>
 #include <semaphore.h>
@@ -57,23 +58,29 @@
  * Private Data
  ****************************************************************************/
 
-static sem_t g_sporadic_sem;
-static time_t g_start_time;
+static DEFINE_PER_CPU_BSS_BMP(sem_t, g_sporadic_sem);
+#define g_sporadic_sem this_cpu_var_bmp(g_sporadic_sem)
+static DEFINE_PER_CPU_BSS_BMP(time_t, g_start_time);
+#define g_start_time this_cpu_var_bmp(g_start_time)
 
 /* These counters are incremented approximately once per millisecond by the
  * sporadic threads to provide a rough estimate of the time spent by each
  * thread in each state.
  */
 
-static int32_t g_ms_cnt1[2] =
+typedef int32_t sporadic2_ms_cnt1_t[2];
+static DEFINE_PER_CPU_BMP(sporadic2_ms_cnt1_t, g_ms_cnt1) =
 {
   0, 0
 };
+#define g_ms_cnt1 this_cpu_var_bmp(g_ms_cnt1)
 
-static int32_t g_ms_cnt2[2] =
+typedef int32_t sporadic2_ms_cnt2_t[2];
+static DEFINE_PER_CPU_BMP(sporadic2_ms_cnt2_t, g_ms_cnt2) =
 {
   0, 0
 };
+#define g_ms_cnt2 this_cpu_var_bmp(g_ms_cnt2)
 
 /****************************************************************************
  * Private Functions
@@ -106,6 +113,14 @@ static FAR void *sporadic_func(FAR void *parameter)
   time_t now;
   int prio = 0;
   int ret;
+
+  /* The loop below has no cancellation point, and with a budget of one
+   * tick the thread can run too little to reach one.  Let
+   * pthread_cancel() end it at once, also with deferred cancellation
+   * (CONFIG_CANCELLATION_POINTS).
+   */
+
+  pthread_setcanceltype(PTHREAD_CANCEL_ASYNCHRONOUS, NULL);
 
   while (sem_wait(&g_sporadic_sem) < 0)
     {
@@ -176,8 +191,6 @@ static void sporadic_test_case(int32_t budget_1_ns, int32_t budget_2_ns)
          CONFIG_SCHED_SPORADIC_MAXREPL);
   printf("  -- There will some errors in the replenishment interval\n");
 #endif
-
-  sem_init(&g_sporadic_sem, 0, 0);
 
   /* Initialize global worker-thread milliseconds-counters */
 
@@ -297,13 +310,13 @@ static void sporadic_test_case(int32_t budget_1_ns, int32_t budget_2_ns)
   sem_post(&g_sporadic_sem);
   sem_post(&g_sporadic_sem);
 
-  sleep(100);
+  sleep(1);
 
   ret = pthread_cancel(sporadic_thread1);
   pthread_join(sporadic_thread1, &result);
 
   ret = pthread_cancel(sporadic_thread2);
-  pthread_join(sporadic_thread1, &result);
+  pthread_join(sporadic_thread2, &result);
 
   sem_destroy(&g_sporadic_sem);
   ret = sched_setparam(0, &myparam);

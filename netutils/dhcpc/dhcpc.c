@@ -41,6 +41,7 @@
 #include <sys/types.h>
 #include <sys/socket.h>
 #include <sys/time.h>
+#include <time.h>
 
 #include <inttypes.h>
 #include <stdlib.h>
@@ -157,6 +158,25 @@ static const uint8_t magic_cookie[4] =
 /****************************************************************************
  * Private Functions
  ****************************************************************************/
+
+/****************************************************************************
+ * Name: dhcpc_since
+ *
+ * Description:
+ *   The monotonic time in milliseconds since t0.  clock() is the processor
+ *   time of the process, which does not advance while the client waits for
+ *   the server.
+ *
+ ****************************************************************************/
+
+static long dhcpc_since(FAR const struct timespec *t0)
+{
+  struct timespec now;
+
+  clock_gettime(CLOCK_MONOTONIC, &now);
+  return (now.tv_sec - t0->tv_sec) * MSEC_PER_SEC +
+         (now.tv_nsec - t0->tv_nsec) / NSEC_PER_MSEC;
+}
 
 #ifdef CONFIG_ENABLE_ALL_SIGNALS
 /****************************************************************************
@@ -581,7 +601,7 @@ static uint8_t dhcpc_parsemsg(FAR struct dhcpc_state_s *pdhcpc, int buflen,
 
 static void *dhcpc_run(void *args)
 {
-  FAR struct dhcpc_state_s *pdhcpc = (FAR struct dhcpc_state_s *)args;
+  FAR struct dhcpc_state_s *pdhcpc = args;
   struct dhcpc_state result;
   int ret;
 
@@ -736,7 +756,7 @@ FAR void *dhcpc_open(FAR const char *interface, FAR const void *macaddr,
 
 void dhcpc_close(FAR void *handle)
 {
-  struct dhcpc_state_s *pdhcpc = (struct dhcpc_state_s *)handle;
+  struct dhcpc_state_s *pdhcpc = handle;
 
   if (pdhcpc)
     {
@@ -760,7 +780,7 @@ void dhcpc_close(FAR void *handle)
 
 void dhcpc_cancel(FAR void *handle)
 {
-  struct dhcpc_state_s *pdhcpc = (struct dhcpc_state_s *)handle;
+  struct dhcpc_state_s *pdhcpc = handle;
 #ifdef CONFIG_ENABLE_ALL_SIGNALS
   sighandler_t old;
 #endif
@@ -808,13 +828,13 @@ void dhcpc_cancel(FAR void *handle)
 
 int dhcpc_request(FAR void *handle, FAR struct dhcpc_state *presult)
 {
-  FAR struct dhcpc_state_s *pdhcpc = (FAR struct dhcpc_state_s *)handle;
+  FAR struct dhcpc_state_s *pdhcpc = handle;
   struct in_addr oldaddr;
   ssize_t result;
   uint8_t msgtype;
   int     retries;
   int     state;
-  clock_t start;
+  struct timespec start;
 
   memset(presult, 0, sizeof(*presult));
 
@@ -865,7 +885,7 @@ int dhcpc_request(FAR void *handle, FAR struct dhcpc_state *presult)
 
       /* Get the DHCPOFFER response */
 
-      start = clock();
+      clock_gettime(CLOCK_MONOTONIC, &start);
       do
         {
           result = recv(pdhcpc->sockfd, &pdhcpc->packet,
@@ -899,7 +919,7 @@ int dhcpc_request(FAR void *handle, FAR struct dhcpc_state *presult)
               return ERROR;
             }
         }
-      while (state == STATE_INITIAL && CLOCK2MSEC(clock() - start) <
+      while (state == STATE_INITIAL && dhcpc_since(&start) <
              CONFIG_NETUTILS_DHCPC_RECV_TIMEOUT_MS);
     }
   while (state == STATE_INITIAL &&
@@ -949,7 +969,7 @@ int dhcpc_request(FAR void *handle, FAR struct dhcpc_state *presult)
 
       /* Get the ACK/NAK response to the REQUEST (or timeout) */
 
-      start = clock();
+      clock_gettime(CLOCK_MONOTONIC, &start);
       do
         {
           result = recv(pdhcpc->sockfd, &pdhcpc->packet,
@@ -1015,7 +1035,7 @@ int dhcpc_request(FAR void *handle, FAR struct dhcpc_state *presult)
               return ERROR;
             }
         }
-      while (state == STATE_HAVE_OFFER && CLOCK2MSEC(clock() - start) <
+      while (state == STATE_HAVE_OFFER && dhcpc_since(&start) <
              CONFIG_NETUTILS_DHCPC_RECV_TIMEOUT_MS);
     }
   while (state == STATE_HAVE_OFFER &&
@@ -1089,7 +1109,7 @@ int dhcpc_request(FAR void *handle, FAR struct dhcpc_state *presult)
 
 int dhcpc_request_async(FAR void *handle, dhcpc_callback_t callback)
 {
-  FAR struct dhcpc_state_s *pdhcpc = (FAR struct dhcpc_state_s *)handle;
+  FAR struct dhcpc_state_s *pdhcpc = handle;
   int ret;
 
   if (!handle || !callback)
@@ -1124,7 +1144,7 @@ int dhcpc_request_async(FAR void *handle, dhcpc_callback_t callback)
 
 int dhcpc_release(FAR void *handle, FAR struct dhcpc_state *presult)
 {
-  FAR struct dhcpc_state_s *pdhcpc = (FAR struct dhcpc_state_s *)handle;
+  FAR struct dhcpc_state_s *pdhcpc = handle;
   int ret;
   int retries = 0;
 #ifdef CONFIG_NETUTILS_DHCPC_RELEASE_CLEAR_IP

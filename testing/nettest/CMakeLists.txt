@@ -27,19 +27,16 @@ if(CONFIG_TESTING_NET_TEST)
         ${CMAKE_CURRENT_LIST_DIR}/tcp/test_tcp_common.c
         ${CMAKE_CURRENT_LIST_DIR}/utils/nettest_tcpserver.c)
 
-    if(CONFIG_NET_IPv4 AND CONFIG_NET_SOCKOPTS)
-      list(APPEND SRCS ${CMAKE_CURRENT_LIST_DIR}/tcp/test_tcp_sndlimit.c)
-    endif()
-
     if(CONFIG_NET_IPv4)
-      list(APPEND SRCS ${CMAKE_CURRENT_LIST_DIR}/tcp/test_tcp_closewait.c)
-    endif()
-
-    if(CONFIG_NET_IPv4)
+      list(APPEND SRCS ${CMAKE_CURRENT_LIST_DIR}/tcp/test_tcp_sndlimit.c
+           ${CMAKE_CURRENT_LIST_DIR}/tcp/test_tcp_closewait.c)
       list(APPEND SRCS ${CMAKE_CURRENT_LIST_DIR}/tcp/test_tcp_connect_ipv4.c
            ${CMAKE_CURRENT_LIST_DIR}/tcp/test_tcp_bind_listen.c
            ${CMAKE_CURRENT_LIST_DIR}/tcp/test_tcp_close.c)
       list(APPEND SRCS ${CMAKE_CURRENT_LIST_DIR}/tcp/test_tcp_bulk.c)
+      if(CONFIG_ARCH_HAVE_FORK)
+        list(APPEND SRCS ${CMAKE_CURRENT_LIST_DIR}/tcp/test_tcp_process.c)
+      endif()
     endif()
 
     if(CONFIG_NET_IPv6)
@@ -59,9 +56,7 @@ if(CONFIG_TESTING_NET_TEST)
            ${CMAKE_CURRENT_LIST_DIR}/tcp/test_tcp_epoll.c)
     endif()
 
-    if(CONFIG_NET_IPv4
-       AND CONFIG_NET_SOCKOPTS
-       AND CONFIG_NET_TCP_WRITE_BUFFERS)
+    if(CONFIG_NET_IPv4 AND CONFIG_NET_TCP_WRITE_BUFFERS)
       list(APPEND SRCS ${CMAKE_CURRENT_LIST_DIR}/tcp/test_tcp_sndtimeo.c)
     endif()
 
@@ -90,7 +85,9 @@ if(CONFIG_TESTING_NET_TEST)
         ${CMAKE_CURRENT_LIST_DIR}/udp/test_udp_family.c
         ${CMAKE_CURRENT_LIST_DIR}/udp/test_udp_bind.c
         ${CMAKE_CURRENT_LIST_DIR}/udp/test_udp_epoll.c
-        ${CMAKE_CURRENT_LIST_DIR}/udp/test_udp_name.c)
+        ${CMAKE_CURRENT_LIST_DIR}/udp/test_udp_name.c
+        ${CMAKE_CURRENT_LIST_DIR}/udp/test_udp_procfs.c
+        ${CMAKE_CURRENT_LIST_DIR}/udp/test_udp_rebind.c)
 
     nuttx_add_application(
       NAME
@@ -112,6 +109,10 @@ if(CONFIG_TESTING_NET_TEST)
         ${CMAKE_CURRENT_LIST_DIR}/local/test_local.c
         ${CMAKE_CURRENT_LIST_DIR}/local/test_local_common.c
         ${CMAKE_CURRENT_LIST_DIR}/local/test_local_scm_rights.c)
+
+    if(CONFIG_NET_LOCAL_STREAM)
+      list(APPEND SRCS ${CMAKE_CURRENT_LIST_DIR}/local/test_local_listen.c)
+    endif()
 
     if(CONFIG_NET_LOCAL_STREAM AND CONFIG_NET_SOCKOPTS)
       list(APPEND SRCS ${CMAKE_CURRENT_LIST_DIR}/local/test_local_accept.c)
@@ -147,7 +148,8 @@ if(CONFIG_TESTING_NET_TEST)
         ${CMAKE_CURRENT_LIST_DIR}/local/test_local_dgram_pollext.c
         ${CMAKE_CURRENT_LIST_DIR}/local/test_local_dgram_regress.c
         ${CMAKE_CURRENT_LIST_DIR}/local/test_local_dgram_pair.c
-        ${CMAKE_CURRENT_LIST_DIR}/local/test_local_dgram_wait.c)
+        ${CMAKE_CURRENT_LIST_DIR}/local/test_local_dgram_wait.c
+        ${CMAKE_CURRENT_LIST_DIR}/local/test_local_dgram_follow.c)
 
     nuttx_add_application(
       NAME
@@ -198,11 +200,38 @@ if(CONFIG_TESTING_NET_TEST)
 
     if(CONFIG_NET_MLD)
       list(APPEND SRCS ${CMAKE_CURRENT_LIST_DIR}/mcast/test_mcast_ipv6.c)
+      if(CONFIG_NET_TUN)
+        list(APPEND SRCS ${CMAKE_CURRENT_LIST_DIR}/mcast/test_mcast_mld.c)
+      endif()
     endif()
 
     nuttx_add_application(
       NAME
       cmocka_net_mcast
+      PRIORITY
+      ${CONFIG_TESTING_NET_TEST_PRIORITY}
+      STACKSIZE
+      ${CONFIG_TESTING_NET_TEST_STACKSIZE}
+      MODULE
+      ${CONFIG_TESTING_NET_TEST}
+      DEPENDS
+      cmocka
+      SRCS
+      ${SRCS})
+  endif()
+
+  if(CONFIG_TESTING_NET_ICMP)
+    set(SRCS ${CMAKE_CURRENT_LIST_DIR}/icmp/test_icmp.c)
+
+    if(CONFIG_NET_ICMPv6_SOCKET
+       AND CONFIG_NET_TUN
+       AND CONFIG_NET_SOCKOPTS)
+      list(APPEND SRCS ${CMAKE_CURRENT_LIST_DIR}/icmp/test_icmp_exthdr.c)
+    endif()
+
+    nuttx_add_application(
+      NAME
+      cmocka_net_icmp
       PRIORITY
       ${CONFIG_TESTING_NET_TEST_PRIORITY}
       STACKSIZE
@@ -308,6 +337,57 @@ if(CONFIG_TESTING_NET_TEST)
     nuttx_add_application(
       NAME
       cmocka_net_tun
+      PRIORITY
+      ${CONFIG_TESTING_NET_TEST_PRIORITY}
+      STACKSIZE
+      ${CONFIG_TESTING_NET_TEST_STACKSIZE}
+      MODULE
+      ${CONFIG_TESTING_NET_TEST}
+      DEPENDS
+      cmocka
+      SRCS
+      ${SRCS})
+  endif()
+
+  if(CONFIG_TESTING_NET_IGMPRAW)
+    set(SRCS
+        ${CMAKE_CURRENT_LIST_DIR}/igmpraw/test_igmpraw.c
+        ${CMAKE_CURRENT_LIST_DIR}/igmpraw/test_igmpraw_common.c
+        ${CMAKE_CURRENT_LIST_DIR}/igmpraw/test_igmpraw_recv.c
+        ${CMAKE_CURRENT_LIST_DIR}/igmpraw/test_igmpraw_multi.c
+        ${CMAKE_CURRENT_LIST_DIR}/igmpraw/test_igmpraw_close.c
+        ${CMAKE_CURRENT_LIST_DIR}/igmpraw/test_igmpraw_poll.c
+        ${CMAKE_CURRENT_LIST_DIR}/igmpraw/test_igmpraw_send.c)
+
+    if(CONFIG_NET_IPFORWARD_MULTICAST)
+      list(APPEND SRCS ${CMAKE_CURRENT_LIST_DIR}/igmpraw/test_igmpraw_mroute.c)
+    endif()
+
+    nuttx_add_application(
+      NAME
+      cmocka_net_igmpraw
+      PRIORITY
+      ${CONFIG_TESTING_NET_TEST_PRIORITY}
+      STACKSIZE
+      ${CONFIG_TESTING_NET_TEST_STACKSIZE}
+      MODULE
+      ${CONFIG_TESTING_NET_TEST}
+      DEPENDS
+      cmocka
+      SRCS
+      ${SRCS})
+  endif()
+
+  if(CONFIG_TESTING_NET_IGMPPROXY)
+    set(SRCS
+        ${CMAKE_CURRENT_LIST_DIR}/igmpproxy/test_igmpproxy.c
+        ${CMAKE_CURRENT_LIST_DIR}/igmpproxy/test_igmpproxy_common.c
+        ${CMAKE_CURRENT_LIST_DIR}/igmpproxy/test_igmpproxy_member.c
+        ${CMAKE_CURRENT_LIST_DIR}/igmpproxy/test_igmpproxy_querier.c)
+
+    nuttx_add_application(
+      NAME
+      cmocka_net_igmpproxy
       PRIORITY
       ${CONFIG_TESTING_NET_TEST_PRIORITY}
       STACKSIZE

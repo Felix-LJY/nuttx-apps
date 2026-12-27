@@ -33,6 +33,7 @@
 #include <malloc.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <sys/param.h>
 #include <time.h>
 
 /****************************************************************************
@@ -42,7 +43,7 @@
 #define CACHESPEED_PREFIX "CACHE Speed: "
 #define REPEAT_NUM 1000
 
-#ifdef CACHESPEED_PERFTIME
+#ifndef CONFIG_CACHESPEED_MONOTONIC_TIME
   #define TIME uint64_t
 
   #define CONVERT(cost) \
@@ -98,13 +99,21 @@ struct cachespeed_s
 static void setup(FAR struct cachespeed_s *cs)
 {
   struct mallinfo info = mallinfo();
+  size_t cache_size = MAX(GET_DCACHE_SIZE, GET_ICACHE_SIZE);
+  size_t max_alloc = cache_size * 2;
 
-  /* Get the currently available memory from the system. We want the
-   * memset range to be as large as possible in our tests to ensure
-   * that the cache is filled with our dirty data
+  /* Allocate memory for the test buffer. The buffer only needs to be
+   * large enough to fill the cache with dirty data (>= cache size).
+   * Cap to 2x cache size — allocating more just increases memset
+   * time without improving measurement accuracy.
    */
 
   cs->alloc = info.fordblks / 2;
+  if (cs->alloc > max_alloc)
+    {
+      cs->alloc = max_alloc;
+    }
+
   cs->addr = (uintptr_t)malloc(cs->alloc);
   if (cs->addr == 0)
     {
@@ -114,6 +123,7 @@ static void setup(FAR struct cachespeed_s *cs)
 
   /* Let's export the test message */
 
+  printf(CACHESPEED_PREFIX "alloc size: %zu\n", cs->alloc);
   printf(CACHESPEED_PREFIX "address src: %" PRIxPTR "\n", cs->addr);
 }
 
@@ -166,6 +176,7 @@ static void test_skeleton(FAR struct cachespeed_s *cs,
                           const char *name)
 {
   size_t update_size;
+
   printf("** %s [rate, avg, cost] in nanoseconds(bytes/nesc) %s **\n",
          name, align ? "align" : "unalign");
 
@@ -192,7 +203,7 @@ static void test_skeleton(FAR struct cachespeed_s *cs,
 
       up_flush_dcache_all();
 
-      irq = enter_critical_section();
+      irq = up_irq_save();
       for (int i = 0; i < REPEAT_NUM; i++)
         {
           memset((void *)cs->addr, 1, cs->alloc);
@@ -202,7 +213,7 @@ static void test_skeleton(FAR struct cachespeed_s *cs,
           cost += end - start;
         }
 
-      leave_critical_section(irq);
+      up_irq_restore(irq);
       report_line(bytes, cost);
     }
 }

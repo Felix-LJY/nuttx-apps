@@ -41,6 +41,7 @@
 #include <fcntl.h>
 #include <ctype.h>
 #include <netinet/ether.h>
+#include <net/route.h>
 #include <sys/types.h>
 #include <sys/socket.h>
 #include <sys/stat.h>
@@ -126,6 +127,7 @@ static bool wapi_json_update(FAR cJSON *root,
                              bool integer)
 {
   intptr_t intval = (intptr_t)value;
+
   FAR cJSON *item;
   FAR cJSON *obj;
 
@@ -143,17 +145,21 @@ static bool wapi_json_update(FAR cJSON *root,
         }
       else
         {
-          int len = strlen(obj->valuestring);
-          if (len > 0)
+          if (value == NULL)
             {
-              if (!strcmp(value, obj->valuestring))
+              if (obj->valuestring == NULL ||
+                  strlen(obj->valuestring) == 0)
                 {
                   return false;
                 }
             }
-          else if (len == 0 && value == NULL)
+          else
             {
-              return false;
+              if (obj->valuestring != NULL &&
+                  !strcmp(value, obj->valuestring))
+                {
+                  return false;
+                }
             }
 
           item = cJSON_CreateString(value);
@@ -189,6 +195,7 @@ static bool wapi_json_update(FAR cJSON *root,
 int wapi_make_socket(void)
 {
   int fd = socket(NET_SOCK_FAMILY, NET_SOCK_TYPE, NET_SOCK_PROTOCOL);
+
   return fd < 0 ? -errno : fd;
 }
 
@@ -207,82 +214,82 @@ FAR const char *wapi_ioctl_command_name(int cmd)
 {
   switch (cmd)
     {
-    case SIOCADDRT:
-      return "SIOCADDRT";
+      case SIOCADDRT:
+        return "SIOCADDRT";
 
-    case SIOCDELRT:
-      return "SIOCDELRT";
+      case SIOCDELRT:
+        return "SIOCDELRT";
 
-    case SIOCGIFADDR:
-      return "SIOCGIFADDR";
+      case SIOCGIFADDR:
+        return "SIOCGIFADDR";
 
-    case SIOCGIWAP:
-      return "SIOCGIWAP";
+      case SIOCGIWAP:
+        return "SIOCGIWAP";
 
-    case SIOCGIWESSID:
-      return "SIOCGIWESSID";
+      case SIOCGIWESSID:
+        return "SIOCGIWESSID";
 
-    case SIOCGIWFREQ:
-      return "SIOCGIWFREQ";
+      case SIOCGIWFREQ:
+        return "SIOCGIWFREQ";
 
-    case SIOCGIWMODE:
-      return "SIOCGIWMODE";
+      case SIOCGIWMODE:
+        return "SIOCGIWMODE";
 
-    case SIOCGIWRANGE:
-      return "SIOCGIWRANGE";
+      case SIOCGIWRANGE:
+        return "SIOCGIWRANGE";
 
-    case SIOCGIWRATE:
-      return "SIOCGIWRATE";
+      case SIOCGIWRATE:
+        return "SIOCGIWRATE";
 
-    case SIOCGIWSCAN:
-      return "SIOCGIWSCAN";
+      case SIOCGIWSCAN:
+        return "SIOCGIWSCAN";
 
-    case SIOCGIWTXPOW:
-      return "SIOCGIWTXPOW";
+      case SIOCGIWTXPOW:
+        return "SIOCGIWTXPOW";
 
-    case SIOCGIWPTAPRIO:
-      return "SIOCGIWPTAPRIO";
+      case SIOCGIWPTAPRIO:
+        return "SIOCGIWPTAPRIO";
 
-    case SIOCSIFADDR:
-      return "SIOCSIFADDR";
+      case SIOCSIFADDR:
+        return "SIOCSIFADDR";
 
-    case SIOCSIWAP:
-      return "SIOCSIWAP";
+      case SIOCSIWAP:
+        return "SIOCSIWAP";
 
-    case SIOCSIWESSID:
-      return "SIOCSIWESSID";
+      case SIOCSIWESSID:
+        return "SIOCSIWESSID";
 
-    case SIOCSIWFREQ:
-      return "SIOCSIWFREQ";
+      case SIOCSIWFREQ:
+        return "SIOCSIWFREQ";
 
-    case SIOCSIWMODE:
-      return "SIOCSIWMODE";
+      case SIOCSIWMODE:
+        return "SIOCSIWMODE";
 
-    case SIOCGIWSENS:
-      return "SIOCGIWSENS";
+      case SIOCGIWSENS:
+        return "SIOCGIWSENS";
 
-    case SIOCSIWRATE:
-      return "SIOCSIWRATE";
+      case SIOCSIWRATE:
+        return "SIOCSIWRATE";
 
-    case SIOCSIWSCAN:
-      return "SIOCSIWSCAN";
+      case SIOCSIWSCAN:
+        return "SIOCSIWSCAN";
 
-    case SIOCSIWTXPOW:
-      return "SIOCSIWTXPOW";
+      case SIOCSIWTXPOW:
+        return "SIOCSIWTXPOW";
 
-    case SIOCSIWPTAPRIO:
-      return "SIOCSIWPTAPRIO";
+      case SIOCSIWPTAPRIO:
+        return "SIOCSIWPTAPRIO";
 
-    case SIOCSIWPMKSA:
-      return "SIOCSIWPMKSA";
+      case SIOCSIWPMKSA:
+        return "SIOCSIWPMKSA";
 
-    case SIOCGIWPMKSA:
-      return "SIOCGIWPMKSA";
+      case SIOCGIWPMKSA:
+        return "SIOCGIWPMKSA";
 
-    default:
-      snprintf(g_ioctl_command_namebuf, WAPI_IOCTL_COMMAND_NAMEBUFSIZ,
-               "0x%x", cmd);
-      return g_ioctl_command_namebuf;
+      default:
+        snprintf(g_ioctl_command_namebuf, WAPI_IOCTL_COMMAND_NAMEBUFSIZ,
+                 "0x%x", cmd);
+        return g_ioctl_command_namebuf;
     }
 }
 
@@ -325,6 +332,7 @@ FAR void *wapi_load_config(FAR const char *ifname,
                            FAR struct wpa_wconfig_s *conf)
 {
   FAR struct ether_addr *ap;
+
   FAR cJSON *ifobj;
   FAR cJSON *root;
   FAR cJSON *obj;
@@ -444,6 +452,7 @@ int wapi_save_config(FAR const char *ifname,
                      FAR const struct wpa_wconfig_s *conf)
 {
   FAR char *buf = NULL;
+
   FAR cJSON *ifobj;
   FAR cJSON *root;
   int ret = -ENOMEM;

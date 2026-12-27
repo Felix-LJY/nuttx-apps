@@ -39,6 +39,7 @@
 #define TEST_UDP_PORT    5100          /* First port; each test has its own */
 #define TEST_UDP_WAIT_US (200 * 1000)  /* Time for lo to deliver */
 #define TEST_UDP_NSOCKS  4             /* Sockets of one test */
+#define TEST_UDP_LONG    200           /* Size of a long datagram */
 
 /****************************************************************************
  * Public Types
@@ -116,6 +117,7 @@ int test_udp_recv(int sd, FAR struct sockaddr_in6 *from);
 
 void test_udp_v6only_default(FAR void **state);
 void test_udp_v6only_mapped(FAR void **state);
+void test_udp_v6only_mapped_long(FAR void **state);
 void test_udp_v6only_set0(FAR void **state);
 void test_udp_v6only_set1(FAR void **state);
 void test_udp_v6only_both(FAR void **state);
@@ -167,12 +169,14 @@ void test_udp_bind_v6addr(FAR void **state);
  * Name: test_udp_epollet_*
  *
  * Description:
- *   EPOLLOUT | EPOLLET on a UDP socket: no event while the socket is idle
- *   and other sockets send, one event for each datagram that it sends.
+ *   EPOLLOUT | EPOLLET on a UDP socket: no event while other sockets send,
+ *   also after a send of the socket itself, and one event for each
+ *   datagram that it sends.
  *
  ****************************************************************************/
 
 void test_udp_epollet_idle(FAR void **state);
+void test_udp_epollet_sent(FAR void **state);
 void test_udp_epollet_send(FAR void **state);
 
 /****************************************************************************
@@ -181,10 +185,39 @@ void test_udp_epollet_send(FAR void **state);
  * Description:
  *   getsockname() and getpeername() into a buffer that is shorter than the
  *   address: the address is truncated, and *addrlen gives its length.
+ *   getsockname() of a connected socket that is not bound: the source
+ *   address of its datagrams.
  *
  ****************************************************************************/
 
 void test_udp_name_short4(FAR void **state);
 void test_udp_name_short6(FAR void **state);
+void test_udp_name_source4(FAR void **state);
+void test_udp_name_source6(FAR void **state);
+
+/****************************************************************************
+ * Name: test_udp_procfs_columns
+ *
+ * Description:
+ *   The lines of /proc/net/udp have the columns of its header.
+ *
+ ****************************************************************************/
+
+void test_udp_procfs_columns(FAR void **state);
+
+/****************************************************************************
+ * Name: test_udp_rebind_race
+ *
+ * Description:
+ *   A thread binds a bound UDP socket again and again while another thread
+ *   sends on it.  It must not deadlock (the locks of the connection and of
+ *   the list of connections are taken in the same order by bind() and by
+ *   the poll of the device).
+ *
+ ****************************************************************************/
+
+#ifndef CONFIG_DISABLE_PTHREAD
+void test_udp_rebind_race(FAR void **state);
+#endif
 
 #endif /* __APPS_TESTING_NETTEST_UDP_TEST_UDP_H */

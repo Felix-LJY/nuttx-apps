@@ -174,7 +174,6 @@ int test_tcp_bind_listen_teardown(FAR void **state);
  * Name: test_tcp_sndlimit_setup
  ****************************************************************************/
 
-#  ifdef CONFIG_NET_SOCKOPTS
 int test_tcp_sndlimit_setup(FAR void **state);
 
 /****************************************************************************
@@ -188,13 +187,11 @@ int test_tcp_sndlimit_teardown(FAR void **state);
  ****************************************************************************/
 
 void test_tcp_send_limit_wakeup(FAR void **state);
-#  endif
 
 /****************************************************************************
  * Name: test_tcp_bind_reuseaddr_timewait
  ****************************************************************************/
 
-#  ifdef CONFIG_NET_SOCKOPTS
 void test_tcp_bind_reuseaddr_timewait(FAR void **state);
 
 /****************************************************************************
@@ -221,7 +218,15 @@ void test_tcp_accept_inherit(FAR void **state);
 
 void test_tcp_accept_rcvtimeo(FAR void **state);
 
-#    ifdef CONFIG_NET_TCP_WRITE_BUFFERS
+/****************************************************************************
+ * Name: test_tcp_cork
+ ****************************************************************************/
+
+#  ifdef CONFIG_NET_TCPPROTO_OPTIONS
+void test_tcp_cork(FAR void **state);
+#  endif
+
+#  ifdef CONFIG_NET_TCP_WRITE_BUFFERS
 /****************************************************************************
  * Name: test_tcp_sndtimeo_setup
  ****************************************************************************/
@@ -239,7 +244,6 @@ int test_tcp_sndtimeo_teardown(FAR void **state);
  ****************************************************************************/
 
 void test_tcp_sndtimeo_iob(FAR void **state);
-#    endif
 #  endif
 
 /****************************************************************************
@@ -328,7 +332,6 @@ void test_tcp_close_timewait(FAR void **state);
  * Name: test_tcp_bulk_setup
  ****************************************************************************/
 
-#  ifdef CONFIG_NET_SOCKOPTS
 int test_tcp_bulk_setup(FAR void **state);
 
 /****************************************************************************
@@ -342,6 +345,13 @@ int test_tcp_bulk_teardown(FAR void **state);
  ****************************************************************************/
 
 void test_tcp_loopback_bulk(FAR void **state);
+
+/****************************************************************************
+ * Name: test_tcp_process_data
+ ****************************************************************************/
+
+#  ifdef CONFIG_ARCH_HAVE_FORK
+void test_tcp_process_data(FAR void **state);
 #  endif
 #endif
 
@@ -424,7 +434,6 @@ void test_tcp_reset_poll(FAR void **state);
  * Name: test_tcp_reset_refused
  ****************************************************************************/
 
-#  ifdef CONFIG_NET_SOCKOPTS
 void test_tcp_reset_refused(FAR void **state);
 
 /****************************************************************************
@@ -450,7 +459,6 @@ int test_tcp_halfclose_teardown(FAR void **state);
  ****************************************************************************/
 
 void test_tcp_halfclose_answer(FAR void **state);
-#  endif
 
 /****************************************************************************
  * Name: test_tcp_iov_setup
@@ -500,7 +508,7 @@ void test_tcp_epollet_in(FAR void **state);
 
 void test_tcp_epollet_out(FAR void **state);
 
-#  if defined(CONFIG_NET_TCP_WRITE_BUFFERS) && defined(CONFIG_NET_SOCKOPTS)
+#  ifdef CONFIG_NET_TCP_WRITE_BUFFERS
 /****************************************************************************
  * Name: test_tcp_epollet_eagain
  ****************************************************************************/
@@ -525,9 +533,7 @@ int test_tcp_backlog_teardown(FAR void **state);
  * Name: test_tcp_backlog_close_reset
  ****************************************************************************/
 
-#    ifdef CONFIG_NET_SOCKOPTS
 void test_tcp_backlog_close_reset(FAR void **state);
-#    endif
 
 /****************************************************************************
  * Name: test_tcp_backlog_relisten_rst

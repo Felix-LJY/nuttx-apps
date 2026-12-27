@@ -70,20 +70,22 @@ void i8sak_scan_cmd(FAR struct i8sak_s *i8sak, int argc, FAR char *argv[])
   int maxchannel;
 
   scan.type = IEEE802154_SCANTYPE_PASSIVE;
+  scan.duration = 7;
 
-  argind = 1;
-  while ((option = getopt(argc, argv, ":hpae")) != ERROR)
+  while ((option = getopt(argc, argv, ":hpaeod:")) != ERROR)
     {
-      argind++;
       switch (option)
         {
           case 'h':
             fprintf(stderr, "Requests association with endpoint\n"
-                    "Usage: %s [-h|p|a|e] minCh-maxCh\n"
+                    "Usage: %s [-h|p|a|e|o] [-d n] minCh-maxCh\n"
                     "    -h = this help menu\n"
                     "    -p = passive scan (default)\n"
                     "    -a = active scan\n"
                     "    -e = energy scan\n"
+                    "    -o = orphan scan\n"
+                    "    -d = scan duration 0-14 (default 7), each channel\n"
+                    "         is scanned for 960 * (2^n + 1) symbols\n"
                     , argv[0]);
 
             /* Must manually reset optind if we are going to exit early */
@@ -101,6 +103,14 @@ void i8sak_scan_cmd(FAR struct i8sak_s *i8sak, int argc, FAR char *argv[])
 
           case 'e':
             scan.type = IEEE802154_SCANTYPE_ED;
+            break;
+
+          case 'o':
+            scan.type = IEEE802154_SCANTYPE_ORPHAN;
+            break;
+
+          case 'd':
+            scan.duration = i8sak_str2luint8(optarg);
             break;
 
           case ':':
@@ -123,13 +133,20 @@ void i8sak_scan_cmd(FAR struct i8sak_s *i8sak, int argc, FAR char *argv[])
 
   /* There should always be one argument after the list option argument */
 
+  argind = optind;
+
   if (argc != argind + 1)
     {
       fprintf(stderr, "ERROR: invalid channel list\n");
       i8sak_cmd_error(i8sak);
     }
 
-  scan.duration = 7;
+  if (scan.duration > 14)
+    {
+      fprintf(stderr, "ERROR: invalid scan duration\n");
+      i8sak_cmd_error(i8sak);
+    }
+
   scan.chpage = i8sak->chpage;
 
   /* Parse channel list */
@@ -216,6 +233,9 @@ static void scan_eventcb(FAR struct ieee802154_primitive_s *primitive,
       case IEEE802154_SCANTYPE_ED:
         printf("Energy\n");
         break;
+      case IEEE802154_SCANTYPE_ORPHAN:
+        printf("Orphan\n");
+        break;
       default:
         printf("Unknown\n");
         break;
@@ -251,7 +271,26 @@ static void scan_eventcb(FAR struct ieee802154_primitive_s *primitive,
               printf("    Coordinator Extended Address: "
                      PRINTF_FORMAT_EADDR(scan->pandescs[i].coordaddr.eaddr));
             }
+
+          printf("    Beacon Order: %u Superframe Order: %u\n",
+                 scan->pandescs[i].sfspec.beaconorder,
+                 scan->pandescs[i].sfspec.sforder);
+          printf("    Association Permit: %u LQI: %u\n",
+                 scan->pandescs[i].sfspec.assocpermit,
+                 scan->pandescs[i].lqi);
         }
+    }
+
+  if (scan->type != IEEE802154_SCANTYPE_ED && scan->numunscanned > 0)
+    {
+      printf("Unscanned channels:");
+
+      for (i = 0; i < scan->numunscanned; i++)
+        {
+          printf(" %u", scan->chlist[i]);
+        }
+
+      printf("\n");
     }
 
   if (scan->type == IEEE802154_SCANTYPE_ED)

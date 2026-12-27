@@ -65,6 +65,7 @@ static FAR void *nsem_peer(void *parameter)
   if (sem1 == SEM_FAILED)
     {
       int errcode = errno;
+
       printf("nsem_peer: ERROR: sem_open(1) failed: %d\n", errcode);
       ASSERT(false);
       return NULL;
@@ -74,9 +75,10 @@ static FAR void *nsem_peer(void *parameter)
 
   printf("nsem_peer: Create semaphore 2 with value == 0\n");
   sem2 = sem_open(SEM2_NAME, O_CREAT | O_EXCL, 0644, 0);
-  if (sem1 == SEM_FAILED)
+  if (sem2 == SEM_FAILED)
     {
       int errcode = errno;
+
       printf("nsem_peer: ERROR: sem_open(2) failed: %d\n", errcode);
       ASSERT(false);
       return NULL;
@@ -110,9 +112,6 @@ void nsem_test(void)
   FAR sem_t *sem1;
   FAR sem_t *sem2;
   struct sched_param sparam;
-  int prio_min;
-  int prio_max;
-  int prio_mid;
   pthread_attr_t attr;
   int status;
 
@@ -123,6 +122,7 @@ void nsem_test(void)
   if (sem1 == SEM_FAILED)
     {
       int errcode = errno;
+
       printf("nsem_peer: ERROR: sem_open(1) failed: %d\n", errcode);
       ASSERT(false);
       return;
@@ -137,11 +137,7 @@ void nsem_test(void)
       printf("nsem_test: pthread_attr_init failed, status=%d\n",  status);
     }
 
-  prio_min = sched_get_priority_min(SCHED_FIFO);
-  prio_max = sched_get_priority_max(SCHED_FIFO);
-  prio_mid = (prio_min + prio_max) / 2;
-
-  sparam.sched_priority = (prio_mid + prio_max) / 2;
+  sparam.sched_priority = PRIORITY + 10;
   status = pthread_attr_setschedparam(&attr, &sparam);
   if (status != OK)
     {
@@ -170,6 +166,7 @@ void nsem_test(void)
   if (status < 0)
     {
       int errcode = errno;
+
       printf("nsem_test: ERROR: sem_wait(1) failed: %d\n",  errcode);
       ASSERT(false);
       pthread_cancel(peer);
@@ -190,6 +187,7 @@ void nsem_test(void)
   if (sem2 == SEM_FAILED)
     {
       int errcode = errno;
+
       printf("nsem_test: ERROR: sem_open(2) failed: %d\n", errcode);
       ASSERT(false);
       pthread_cancel(peer);
@@ -203,6 +201,7 @@ void nsem_test(void)
   if (status < 0)
     {
       int errcode = errno;
+
       printf("nsem_test: ERROR: sem_wait(1) failed: %d\n",  errcode);
       ASSERT(false);
       pthread_cancel(peer);

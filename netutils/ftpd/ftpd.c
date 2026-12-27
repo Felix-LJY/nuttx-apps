@@ -71,6 +71,17 @@
 #include "ftpd.h"
 
 /****************************************************************************
+ * Pre-processor Definitions
+ ****************************************************************************/
+
+#if defined(CONFIG_FTPD_BUFFER_ALIGNMENT) && \
+            CONFIG_FTPD_BUFFER_ALIGNMENT > 0
+#  define ftpd_data_alloc(s) memalign(CONFIG_FTPD_BUFFER_ALIGNMENT, (s))
+#else
+#  define ftpd_data_alloc(s) malloc((s))
+#endif
+
+/****************************************************************************
  * Private Function Prototypes
  ****************************************************************************/
 
@@ -658,6 +669,23 @@ static bool ftpd_account_login(FAR struct ftpd_session_s *session,
         {
           return false;
         }
+    }
+
+  /* ftpd_account_login can run more than once per session (re-login via
+   * USER+PASS); free the prior home/work before overwriting, else the
+   * strings from the previous login are leaked.
+   */
+
+  if (session->home != NULL)
+    {
+      free(session->home);
+      session->home = NULL;
+    }
+
+  if (session->work != NULL)
+    {
+      free(session->work);
+      session->work = NULL;
     }
 
   if ((flags & FTPD_ACCOUNTFLAG_ADMIN) != 0)
@@ -1805,6 +1833,7 @@ static int ftpd_stream(FAR struct ftpd_session_s *session, int cmdtype)
   size_t wantsize;
   ssize_t rdbytes;
   ssize_t wrbytes;
+  ssize_t more;
   int errval = 0;
   int ret;
 
@@ -1972,8 +2001,10 @@ static int ftpd_stream(FAR struct ftpd_session_s *session, int cmdtype)
         }
       else
         {
-          /* Read from the TCP connection, ftpd_recve returns the negated
-           * error condition.
+          /* Read from the TCP connection, ftpd_recv returns the negated
+           * error condition.  In binary mode, coalesce TCP segments to fill
+           * the I/O buffer before writing so file offsets stay sector- and
+           * cluster-aligned for direct multi-sector block DMA.
            */
 
           rdbytes = ftpd_recv(session->data.sd, session->data.buffer,
@@ -1981,6 +2012,28 @@ static int ftpd_stream(FAR struct ftpd_session_s *session, int cmdtype)
           if (rdbytes < 0)
             {
               errval = -rdbytes;
+            }
+          else if (rdbytes > 0 && session->type != FTPD_SESSIONTYPE_A)
+            {
+              while ((size_t)rdbytes < wantsize)
+                {
+                  more = ftpd_recv(session->data.sd,
+                                   &session->data.buffer[rdbytes],
+                                   wantsize - (size_t)rdbytes,
+                                   session->rxtimeout);
+                  if (more <= 0)
+                    {
+                      if (more < 0)
+                        {
+                          rdbytes = more;
+                          errval  = -more;
+                        }
+
+                      break;
+                    }
+
+                  rdbytes += more;
+                }
             }
         }
 
@@ -2763,7 +2816,6 @@ static int ftpd_command_port(FAR struct ftpd_session_s *session)
   int temp;
   FAR char *str;
   int index;
-  int ret;
 
   index = 0;
   while (index < 6)
@@ -2791,14 +2843,9 @@ static int ftpd_command_port(FAR struct ftpd_session_s *session)
       temp = atoi(str);
       if (temp < 0 || temp > 255)
         {
-          ret = ftpd_response(session->cmd.sd, session->txtimeout,
-                              g_respfmt1, 501, ' ',
-                              "Illegal PORT command");
-          if (ret < 0)
-            {
-              nerr("ERROR: ftpd_response failed: %d\n", ret);
-              return ret;
-            }
+          return ftpd_response(session->cmd.sd, session->txtimeout,
+                               g_respfmt1, 501, ' ',
+                               "Illegal PORT command");
         }
 
       value[index++] = (uint8_t)temp;
@@ -2812,53 +2859,18 @@ static int ftpd_command_port(FAR struct ftpd_session_s *session)
 
   ftpd_dataclose(session);
 
-#if 1 /* Follow param */
-
   memset(&session->data.addr, 0, sizeof(session->data.addr));
 
   session->data.addr.in4.sin_family = AF_INET;
 
-  utemp = (value[0] << 24) | (value[1] << 16) | (value[2] << 8) | (value[3]);
+  utemp = ((unsigned int)value[0] << 24) |
+          ((unsigned int)value[1] << 16) |
+          ((unsigned int)value[2] << 8) |
+          (unsigned int)value[3];
   session->data.addr.in4.sin_addr.s_addr = htonl((long)utemp);
 
-  utemp = (value[4] << 8) | (value[5]);
+  utemp = ((unsigned int)value[4] << 8) | (unsigned int)value[5];
   session->data.addr.in4.sin_port = htons((short)utemp);
-
-#else /* Follow command socket address */
-
-  session->data.addrlen = sizeof(session->data.addr);
-  ret = getpeername(session->cmd.sd, (struct sockaddr *)&session->data.addr,
-                   &session->data.addrlen);
-  if (ret >= 0)
-    {
-      if (session->data.addr.ss.ss_family != AF_INET)
-        {
-          memset(&session->data.addr, 0, sizeof(session->data.addr));
-
-          session->data.addr.in4.sin_family = AF_INET;
-
-          utemp = (value[0] << 24) | (value[1] << 16) |
-                  (value[2] << 8) | (value[3]);
-          session->data.addr.in4.sin_addr.s_addr = htonl(utemp);
-        }
-
-      utemp = (value[4] << 8) | (value[5]);
-      session->data.addr.in4.sin_port = htons(utemp);
-    }
-  else
-    {
-      memset(&session->data.addr, 0, sizeof(session->data.addr));
-
-      session->data.addr.in4.sin_family = AF_INET;
-
-      utemp = (value[0] << 24) | (value[1] << 16) |
-              (value[2] << 8) | (value[3]);
-      session->data.addr.in4.sin_addr.s_addr = htonl(utemp);
-    }
-
-  utemp = (value[4] << 8) | (value[5]);
-  session->data.addr.in4.sin_port = htons(utemp);
-#endif
 
   return ftpd_response(session->cmd.sd, session->txtimeout,
                        g_respfmt1, 200, ' ',
@@ -4471,7 +4483,7 @@ int ftpd_session(FTPD_SESSION handle, int timeout)
 
   /* Allocate a data buffer */
 
-  session->data.buffer = (FAR char *)malloc(session->data.buflen);
+  session->data.buffer = (FAR char *)ftpd_data_alloc(session->data.buflen);
   if (session->data.buffer == NULL)
     {
       nerr("ERROR: Failed to allocate data buffer\n");

@@ -56,8 +56,10 @@
  * Private Data
  ****************************************************************************/
 
-static sem_t g_sporadic_sem;
-static time_t g_start_time;
+static DEFINE_PER_CPU_BSS_BMP(sem_t, g_sporadic_sem);
+#define g_sporadic_sem this_cpu_var_bmp(g_sporadic_sem)
+static DEFINE_PER_CPU_BSS_BMP(time_t, g_start_time);
+#define g_start_time this_cpu_var_bmp(g_start_time)
 
 /****************************************************************************
  * Private Functions
@@ -94,7 +96,7 @@ static void *nuisance_func(void *parameter)
     {
       /* Sleep gracefully for awhile */
 
-      usleep(500 * 1000);
+      usleep(50 * 1000);
 
       /* Then hog some CPU time */
 
@@ -110,6 +112,13 @@ static void *fifo_func(void *parameter)
   time_t last;
   time_t now;
   int ret;
+
+  /* The loop below can run for a long time without a cancellation point.
+   * Let pthread_cancel() end the thread at once, also with deferred
+   * cancellation (CONFIG_CANCELLATION_POINTS).
+   */
+
+  pthread_setcanceltype(PTHREAD_CANCEL_ASYNCHRONOUS, NULL);
 
   while (sem_wait(&g_sporadic_sem) < 0);
 
@@ -148,6 +157,13 @@ static FAR void *sporadic_func(FAR void *parameter)
   time_t now;
   int prio = 0;
   int ret;
+
+  /* The loop below can run for a long time without a cancellation point.
+   * Let pthread_cancel() end the thread at once, also with deferred
+   * cancellation (CONFIG_CANCELLATION_POINTS).
+   */
+
+  pthread_setcanceltype(PTHREAD_CANCEL_ASYNCHRONOUS, NULL);
 
   while (sem_wait(&g_sporadic_sem) < 0);
 
@@ -350,19 +366,19 @@ void sporadic_test(void)
 
   /* Wait a while then kill the FIFO thread */
 
-  sleep(15);
+  usleep(150 * 1000);
   ret = pthread_cancel(fifo_thread);
   pthread_join(fifo_thread, &result);
 
   /* Wait a bit longer then kill the nuisance thread */
 
-  sleep(10);
+  usleep(100 * 1000);
   ret = pthread_cancel(nuisance_thread);
   pthread_join(nuisance_thread, &result);
 
   /* Wait a bit longer then kill the sporadic thread */
 
-  sleep(10);
+  usleep(100 * 1000);
   ret = pthread_cancel(sporadic_thread);
   pthread_join(sporadic_thread, &result);
   sched_unlock();

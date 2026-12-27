@@ -78,6 +78,9 @@ if(CONFIG_BOOT_MCUBOOT)
       ${CONFIG_DEFAULT_TASK_STACKSIZE}
       PRIORITY
       SCHED_PRIORITY_DEFAULT)
+
+    target_compile_options(apps_mcuboot_loader
+                           PRIVATE -Wno-unused-but-set-variable)
   endif()
 
   if(CONFIG_MCUBOOT_WATCHDOG)
@@ -103,7 +106,8 @@ if(CONFIG_BOOT_MCUBOOT)
              ${CMAKE_CURRENT_LIST_DIR}/mcuboot/boot/bootutil/include)
   target_include_directories(mcuboot PRIVATE ${INCDIR})
 
-  target_compile_options(mcuboot PRIVATE -Wno-undef)
+  target_compile_options(mcuboot PRIVATE -Wno-undef
+                                         -Wno-unused-but-set-variable)
   target_sources(mcuboot PRIVATE ${SRCS})
 
   set_property(

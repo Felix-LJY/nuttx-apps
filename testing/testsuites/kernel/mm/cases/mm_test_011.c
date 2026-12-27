@@ -45,6 +45,7 @@
 
 #define MM11_CHUNKSIZE   4
 #define MM11_EXPANDSIZE  4096
+#define MM11_DICTSIZE    4096
 
 /****************************************************************************
  * Private Functions
@@ -80,16 +81,24 @@ void test_nuttx_mm11(FAR void **state)
     16, 32, 64
   };
 
+  static const struct mm_pool_config_s config =
+  {
+    .poolsize        = poolsize,
+    .npools          = sizeof(poolsize) / sizeof(poolsize[0]),
+    .threshold       = 0,
+    .chunksize       = MM11_CHUNKSIZE,
+    .init_chunksize  = MM11_CHUNKSIZE,
+    .expandsize      = MM11_EXPANDSIZE,
+    .dict_expandsize = MM11_DICTSIZE
+  };
+
   FAR struct mempool_multiple_s *mpool;
   FAR void *blk;
   FAR char outside[8];
   ssize_t size;
 
-  mpool = mempool_multiple_init("mmtest_mm11", poolsize,
-                                sizeof(poolsize) / sizeof(poolsize[0]),
-                                mm11_alloc, mm11_alloc_size, mm11_free,
-                                NULL, MM11_CHUNKSIZE, MM11_EXPANDSIZE,
-                                MM11_CHUNKSIZE);
+  mpool = mempool_multiple_init("mmtest_mm11", &config, mm11_alloc,
+                                mm11_alloc_size, mm11_free, NULL);
   assert_non_null(mpool);
 
   /* A small request is served by the smallest pool. */

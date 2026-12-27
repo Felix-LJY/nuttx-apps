@@ -58,16 +58,30 @@
  * Private Data
  ****************************************************************************/
 
-/* NOTE: This will not work in the kernel build where there will be a
- * separate instance of g_ping6_id in every process space.
- */
-
-static uint16_t g_ping6_id;
 static volatile bool g_exiting6;
 
 /****************************************************************************
  * Private Functions
  ****************************************************************************/
+
+/****************************************************************************
+ * Name: ping6_since
+ *
+ * Description:
+ *   The monotonic time in microseconds since t0.  clock() is the processor
+ *   time of the process, which does not advance while ping waits for a
+ *   reply.
+ *
+ ****************************************************************************/
+
+static long ping6_since(FAR const struct timespec *t0)
+{
+  struct timespec now;
+
+  clock_gettime(CLOCK_MONOTONIC, &now);
+  return (now.tv_sec - t0->tv_sec) * USEC_PER_SEC +
+         (now.tv_nsec - t0->tv_nsec) / NSEC_PER_USEC;
+}
 
 /****************************************************************************
  * Name: sigexit
@@ -84,9 +98,13 @@ static void sigexit(int signo)
 
 static inline uint16_t ping6_newid(void)
 {
-  /* Revisit:  No thread safe */
+  /* The id is what tells our echo replies from those of another ping, so
+   * it must differ between concurrent ones.  A counter cannot promise that:
+   * the kernel build gives every process its own copy of it.  icmpv6_ping()
+   * blocks, so a thread holds at most one ping socket at a time.
+   */
 
-  return ++g_ping6_id;
+  return gettid();
 }
 
 /****************************************************************************
@@ -177,8 +195,8 @@ void icmp6_ping(FAR const struct ping6_info_s *info)
   FAR uint8_t *iobuffer;
   FAR uint8_t *ptr;
   long elapsed;
-  clock_t kickoff;
-  clock_t start;
+  struct timespec kickoff;
+  struct timespec start;
   socklen_t addrlen;
   ssize_t nsent;
   ssize_t nrecvd;
@@ -248,7 +266,7 @@ void icmp6_ping(FAR const struct ping6_info_s *info)
       return;
     }
 
-  kickoff = clock();
+  clock_gettime(CLOCK_MONOTONIC, &kickoff);
 
   memset(&destaddr, 0, sizeof(struct sockaddr_in6));
   destaddr.sin6_family     = AF_INET6;
@@ -287,7 +305,7 @@ void icmp6_ping(FAR const struct ping6_info_s *info)
             }
         }
 
-      start = clock();
+      clock_gettime(CLOCK_MONOTONIC, &start);
       nsent = sendto(sockfd, iobuffer, result.outsize, 0,
                      (FAR struct sockaddr *)&destaddr,
                      sizeof(struct sockaddr_in6));
@@ -303,6 +321,12 @@ void icmp6_ping(FAR const struct ping6_info_s *info)
         }
 
       result.nrequests++;
+
+      /* Wait for the reply to this request.  info->delay only paces the
+       * requests, so info->timeout alone bounds the wait.  That term also
+       * keeps poll() from being handed a negative timeout below, which
+       * would block forever.
+       */
 
       elapsed = 0;
       do
@@ -341,7 +365,7 @@ void icmp6_ping(FAR const struct ping6_info_s *info)
               goto done;
             }
 
-          elapsed = CLOCK2USEC(clock() - start);
+          elapsed = ping6_since(&start);
           inhdr   = (FAR struct icmpv6_echo_reply_s *)iobuffer;
 
           if (inhdr->type == ICMPv6_ECHO_REPLY)
@@ -349,7 +373,11 @@ void icmp6_ping(FAR const struct ping6_info_s *info)
 #ifndef CONFIG_SIM_NETUSRSOCK
               if (ntohs(inhdr->id) != result.id)
                 {
-                  icmp6_callback(&result, ICMPv6_W_IDDIFF, ntohs(inhdr->id));
+                  /* A raw socket sees every echo reply on the host, those
+                   * answering another ping included.  Not ours: keep
+                   * waiting without disturbing the statistics.
+                   */
+
                   retry = true;
                 }
               else
@@ -414,12 +442,11 @@ void icmp6_ping(FAR const struct ping6_info_s *info)
               icmp6_callback(&result, ICMPv6_W_TYPE, inhdr->type);
             }
         }
-      while (retry && info->delay > elapsed / USEC_PER_MSEC &&
-             info->timeout > elapsed / USEC_PER_MSEC);
+      while (retry && info->timeout > elapsed / USEC_PER_MSEC);
 
       /* Wait if necessary to preserved the requested ping rate */
 
-      elapsed = CLOCK2MSEC(clock() - start);
+      elapsed = ping6_since(&start) / USEC_PER_MSEC;
       if (elapsed < info->delay)
         {
           struct timespec rqt;
@@ -441,7 +468,8 @@ void icmp6_ping(FAR const struct ping6_info_s *info)
     }
 
 done:
-  icmp6_callback(&result, ICMPv6_I_FINISH, CLOCK2USEC(clock() - kickoff));
+  icmp6_callback(&result, ICMPv6_I_FINISH,
+                 ping6_since(&kickoff));
   close(sockfd);
   free(iobuffer);
 }

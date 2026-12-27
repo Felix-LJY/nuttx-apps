@@ -63,6 +63,14 @@ CSRCS += fpu.c
 endif
 endif
 
+ifeq ($(CONFIG_FS_CWD_TRACKING),y)
+ifneq ($(CONFIG_DISABLE_MOUNTPOINT),y)
+ifneq ($(CONFIG_DISABLE_PSEUDOFS_OPERATIONS),y)
+CSRCS += cwd.c
+endif
+endif
+endif
+
 ifneq ($(CONFIG_STDIO_DISABLE_BUFFERING),y)
 CSRCS += setvbuf.c
 endif
@@ -102,7 +110,10 @@ endif
 
 ifneq ($(CONFIG_DISABLE_PTHREAD),y)
 CSRCS += cancel.c cond.c mutex.c timedmutex.c sem.c semtimed.c barrier.c
+CSRCS += open_cancel.c
+CSRCS += accept_cancel.c
 CSRCS += timedwait.c pthread_rwlock.c pthread_rwlock_cancel.c schedlock.c
+CSRCS += pthread_setstack.c
 ifeq ($(CONFIG_TESTING_OSTEST_PTHREAD_SIGQUEUE),y)
 CSRCS += pthread_sigqueue.c
 endif
@@ -125,6 +136,10 @@ endif
 
 ifneq ($(CONFIG_PTHREAD_MUTEX_UNSAFE),y)
 CSRCS += robust.c
+endif
+
+ifeq ($(CONFIG_FILE_STREAM),y)
+CSRCS += flockfile.c
 endif
 
 ifeq ($(CONFIG_PTHREAD_MUTEX_TYPES),y)
@@ -183,8 +198,10 @@ CSRCS += setjmp.c
 endif
 
 ifeq ($(CONFIG_SMP),y)
-CSRCS += smp_call.c
+CSRCS += cpu_call.c
 CSRCS += intstack.c
+CSRCS += smp_terminate.c
+CSRCS += idletask.c
 endif
 
 ifeq ($(CONFIG_SCHED_EVENTS),y)
@@ -203,11 +220,7 @@ endif
 endif
 
 ifeq ($(CONFIG_BUILD_FLAT),y)
-CSRCS += wdog.c spinlock.c
-
-ifeq ($(CONFIG_HRTIMER),y)
-CSRCS += hrtimer.c
-endif
+CSRCS += wdog.c spinlock.c hrtimer.c
 endif
 
 include $(APPDIR)/Application.mk

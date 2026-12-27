@@ -29,6 +29,7 @@
 #include <assert.h>
 #include <errno.h>
 #include <pthread.h>
+#include <stdbool.h>
 #include <stdio.h>
 #include <time.h>
 #include <unistd.h>
@@ -39,7 +40,8 @@
  * Private Data
  ****************************************************************************/
 
-static pthread_mutex_t g_robust_mutex;
+static DEFINE_PER_CPU_BSS_BMP(pthread_mutex_t, g_robust_mutex);
+#define g_robust_mutex this_cpu_var_bmp(g_robust_mutex)
 
 /****************************************************************************
  * Private Functions
@@ -55,23 +57,23 @@ static FAR void *robust_waiter(FAR void *parameter)
   status = pthread_mutex_lock(&g_robust_mutex);
   if (status != 0)
     {
-       printf("thread_waiter: ERROR: pthread_mutex_lock failed, status=%d\n",
-               status);
-       ASSERT(false);
+      printf("thread_waiter: ERROR: pthread_mutex_lock failed, status=%d\n",
+             status);
+      ASSERT(false);
     }
 
   if (status != 0)
     {
-       printf("robust_waiter: ERROR: pthread_mutex_lock failed, status=%d\n",
-               status);
-       ASSERT(false);
+      printf("robust_waiter: ERROR: pthread_mutex_lock failed, status=%d\n",
+             status);
+      ASSERT(false);
     }
   else
     {
       printf("robust_waiter: Exiting with mutex\n");
     }
 
-  sleep(2);
+  usleep(20 * 1000);
   return NULL;
 }
 
@@ -85,6 +87,7 @@ void robust_test(void)
   pthread_mutexattr_t mattr;
   pthread_t waiter;
   void *result;
+  bool locked = false;
   int nerrors = 0;
   int status;
 
@@ -161,10 +164,10 @@ void robust_test(void)
 
   /* Wait one second.. the robust waiter should still be waiting */
 
-  sleep(1);
+  usleep(10 * 1000);
 
   /* Now try to take the mutex held by the robust waiter.  This should wait
-   * one second there fail with EOWNERDEAD.
+   * one second, then lock the mutex with EOWNERDEAD.
    */
 
   status = pthread_mutex_lock(&g_robust_mutex);
@@ -183,23 +186,22 @@ void robust_test(void)
       nerrors++;
     }
 
-  /* Try again,
-   * this should return immediately, still failing with EOWNERDEAD
+  /* EOWNERDEAD gives the lock to this thread (POSIX): a trylock fails
+   * with EBUSY now.  An older C library gave EOWNERDEAD without the lock,
+   * and gives EOWNERDEAD again here.
    */
 
-  printf("robust_test: Take the lock again\n");
-  status = pthread_mutex_lock(&g_robust_mutex);
-  if (status == 0)
+  printf("robust_test: Try the lock again\n");
+  status = pthread_mutex_trylock(&g_robust_mutex);
+  if (status == EBUSY)
     {
-      printf("robust_test: ERROR: pthread_mutex_lock succeeded\n");
-      ASSERT(false);
-      nerrors++;
+      locked = true;
     }
   else if (status != EOWNERDEAD)
     {
-      printf("robust_test: ERROR: pthread_mutex_lock failed with %d\n",
+      printf("robust_test: ERROR: pthread_mutex_trylock gave %d\n",
               status);
-      printf("             ERROR: expected %d (EOWNERDEAD)\n", EOWNERDEAD);
+      printf("             ERROR: expected %d (EBUSY)\n", EBUSY);
       ASSERT(false);
       nerrors++;
     }
@@ -208,7 +210,7 @@ void robust_test(void)
 
   do
     {
-      sleep(1);
+      usleep(10 * 1000);
     }
   while (kill(waiter, 0) == 0 || errno != ESRCH);
 
@@ -222,6 +224,18 @@ void robust_test(void)
               status);
       ASSERT(false);
       nerrors++;
+    }
+
+  if (locked)
+    {
+      status = pthread_mutex_unlock(&g_robust_mutex);
+      if (status != 0)
+        {
+          printf("robust_test: ERROR: pthread_mutex_unlock failed: %d\n",
+                 status);
+          ASSERT(false);
+          nerrors++;
+        }
     }
 
   printf("robust_test: Take the lock again\n");

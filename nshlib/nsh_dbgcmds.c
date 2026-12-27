@@ -80,6 +80,12 @@ static int mem_parse(FAR struct nsh_vtbl_s *vtbl, int argc, FAR char **argv,
   FAR char *pcvalue = strchr(argv[1], '=');
   unsigned long lvalue = 0;
 
+  /* Set every field before any return, so that the callers never see an
+   * uninitialized one.
+   */
+
+  memset(mem, 0, sizeof(*mem));
+
   /* Check if we are writing a value */
 
   if (pcvalue)
@@ -95,11 +101,6 @@ static int mem_parse(FAR struct nsh_vtbl_s *vtbl, int argc, FAR char **argv,
 
       mem->dm_write = true;
       mem->dm_value = (uint32_t)lvalue;
-    }
-  else
-    {
-      mem->dm_write = false;
-      mem->dm_value = 0;
     }
 
   /* Get the address to be accessed */
@@ -501,13 +502,59 @@ int cmd_hexdump(FAR struct nsh_vtbl_s *vtbl, int argc, FAR char **argv)
 
 /****************************************************************************
  * Name: cmd_irqinfo
+ *
+ * Description:
+ *   Display IRQ information and control global IRQ statistics collection.
+ *
+ * Usage:
+ *   irqinfo           - Display IRQ information
+ *   irqinfo on        - Enable IRQ statistics collection for all IRQs
+ *   irqinfo off       - Disable IRQ statistics collection for all IRQs
+ *   irqinfo on <irq>  - Enable IRQ statistics collection for specific IRQ
+ *   irqinfo off <irq> - Disable IRQ statistics collection for specific IRQ
+ *
  ****************************************************************************/
 
 #ifdef HAVE_IRQINFO
 int cmd_irqinfo(FAR struct nsh_vtbl_s *vtbl, int argc, FAR char **argv)
 {
-  UNUSED(argc);
+  /* No argument: display IRQ information */
 
-  return nsh_catfile(vtbl, argv[0], CONFIG_NSH_PROC_MOUNTPOINT "/irqs");
+  if (argc < 2)
+    {
+      return nsh_catfile(vtbl, argv[0], CONFIG_NSH_PROC_MOUNTPOINT "/irqs");
+    }
+
+  /* With argument: control IRQ statistics collection via procfs */
+
+  if (strcmp(argv[1], "on") == 0 || strcmp(argv[1], "off") == 0)
+    {
+      char buf[16];
+      int fd;
+      int len;
+
+      if (argc >= 3)
+        {
+          len = snprintf(buf, sizeof(buf), "%s %s", argv[1], argv[2]);
+        }
+      else
+        {
+          len = snprintf(buf, sizeof(buf), "%s", argv[1]);
+        }
+
+      fd = open(CONFIG_NSH_PROC_MOUNTPOINT "/irqs", O_WRONLY);
+      if (fd < 0)
+        {
+          nsh_error(vtbl, g_fmtcmdfailed, argv[0], "open", NSH_ERRNO);
+          return ERROR;
+        }
+
+      write(fd, buf, len);
+      close(fd);
+      return OK;
+    }
+
+  nsh_error(vtbl, "Usage: %s [on|off [<irq>]]\n", argv[0]);
+  return ERROR;
 }
 #endif

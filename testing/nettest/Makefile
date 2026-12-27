@@ -36,18 +36,14 @@ MAINSRC  += tcp/test_tcp.c
 PROGNAME += cmocka_net_tcp
 CSRCS    += tcp/test_tcp_common.c utils/nettest_tcpserver.c
 
-ifeq ($(CONFIG_NET_IPv4)$(CONFIG_NET_SOCKOPTS),yy)
-CSRCS    += tcp/test_tcp_sndlimit.c
-endif
-
 ifeq ($(CONFIG_NET_IPv4), y)
-CSRCS    += tcp/test_tcp_closewait.c
-endif
-
-ifeq ($(CONFIG_NET_IPv4), y)
+CSRCS    += tcp/test_tcp_sndlimit.c tcp/test_tcp_closewait.c
 CSRCS    += tcp/test_tcp_connect_ipv4.c tcp/test_tcp_bind_listen.c
 CSRCS    += tcp/test_tcp_close.c
 CSRCS    += tcp/test_tcp_bulk.c
+ifeq ($(CONFIG_ARCH_HAVE_FORK),y)
+CSRCS    += tcp/test_tcp_process.c
+endif
 endif
 
 ifeq ($(CONFIG_NET_IPv6), y)
@@ -60,7 +56,7 @@ CSRCS    += tcp/test_tcp_halfclose.c tcp/test_tcp_backlog.c
 CSRCS    += tcp/test_tcp_procfs.c tcp/test_tcp_epoll.c
 endif
 
-ifeq ($(CONFIG_NET_IPv4)$(CONFIG_NET_SOCKOPTS)$(CONFIG_NET_TCP_WRITE_BUFFERS),yyy)
+ifeq ($(CONFIG_NET_IPv4)$(CONFIG_NET_TCP_WRITE_BUFFERS),yy)
 CSRCS    += tcp/test_tcp_sndtimeo.c
 endif
 
@@ -72,12 +68,16 @@ PROGNAME += cmocka_net_udp
 CSRCS    += udp/test_udp_common.c udp/test_udp_v6only.c
 CSRCS    += udp/test_udp_family.c udp/test_udp_bind.c
 CSRCS    += udp/test_udp_epoll.c udp/test_udp_name.c
+CSRCS    += udp/test_udp_procfs.c udp/test_udp_rebind.c
 endif
 
 ifeq ($(CONFIG_TESTING_NET_LOCAL),y)
 MAINSRC  += local/test_local.c
 PROGNAME += cmocka_net_local
 CSRCS    += local/test_local_common.c local/test_local_scm_rights.c
+ifeq ($(CONFIG_NET_LOCAL_STREAM),y)
+CSRCS    += local/test_local_listen.c
+endif
 ifeq ($(CONFIG_NET_LOCAL_STREAM)$(CONFIG_NET_SOCKOPTS),yy)
 CSRCS    += local/test_local_accept.c
 endif
@@ -92,7 +92,7 @@ PROGNAME += cmocka_net_local_dgram
 CSRCS    += local/test_local_dgram_common.c local/test_local_dgram_connect.c \
             local/test_local_dgram_poll.c local/test_local_dgram_pollext.c \
             local/test_local_dgram_regress.c local/test_local_dgram_pair.c \
-            local/test_local_dgram_wait.c
+            local/test_local_dgram_wait.c local/test_local_dgram_follow.c
 endif
 
 ifeq ($(CONFIG_TESTING_NET_OTHERS),y)
@@ -113,8 +113,19 @@ endif
 
 ifeq ($(CONFIG_NET_MLD),y)
 CSRCS    += mcast/test_mcast_ipv6.c
+ifeq ($(CONFIG_NET_TUN),y)
+CSRCS    += mcast/test_mcast_mld.c
+endif
 endif
 
+endif
+
+ifeq ($(CONFIG_TESTING_NET_ICMP),y)
+MAINSRC  += icmp/test_icmp.c
+PROGNAME += cmocka_net_icmp
+ifeq ($(CONFIG_NET_ICMPv6_SOCKET)$(CONFIG_NET_TUN)$(CONFIG_NET_SOCKOPTS),yyy)
+CSRCS    += icmp/test_icmp_exthdr.c
+endif
 endif
 
 ifeq ($(CONFIG_TESTING_NET_RADIO),y)
@@ -154,6 +165,26 @@ ifeq ($(CONFIG_TESTING_NET_TUN),y)
 MAINSRC  += tun/test_tun.c
 PROGNAME += cmocka_net_tun
 CSRCS    += tun/test_tun_tcp.c tun/test_tun_signal.c
+endif
+
+ifeq ($(CONFIG_TESTING_NET_IGMPRAW),y)
+MAINSRC  += igmpraw/test_igmpraw.c
+PROGNAME += cmocka_net_igmpraw
+CSRCS    += igmpraw/test_igmpraw_common.c igmpraw/test_igmpraw_recv.c
+CSRCS    += igmpraw/test_igmpraw_multi.c igmpraw/test_igmpraw_close.c
+CSRCS    += igmpraw/test_igmpraw_poll.c
+CSRCS    += igmpraw/test_igmpraw_send.c
+ifeq ($(CONFIG_NET_IPFORWARD_MULTICAST),y)
+CSRCS    += igmpraw/test_igmpraw_mroute.c
+endif
+endif
+
+ifeq ($(CONFIG_TESTING_NET_IGMPPROXY),y)
+MAINSRC  += igmpproxy/test_igmpproxy.c
+PROGNAME += cmocka_net_igmpproxy
+CSRCS    += igmpproxy/test_igmpproxy_common.c
+CSRCS    += igmpproxy/test_igmpproxy_member.c
+CSRCS    += igmpproxy/test_igmpproxy_querier.c
 endif
 
 # One stack size per program: cmocka_net_local_dgram has its own

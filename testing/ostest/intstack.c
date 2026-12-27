@@ -66,9 +66,9 @@ void intstack_test(void)
   size_t used;
   int cpu;
 
-  for (cpu = 0; cpu < CONFIG_SMP_NCPUS; cpu++)
+  for (cpu = 0; cpu < CPU_SETSIZE; cpu++)
     {
-      nxsched_smp_call_single(cpu, intstack_func, NULL);
+      nxsched_cpu_call_single(cpu, intstack_func, NULL);
 
       used = up_check_intstack(cpu, 0);
       printf("intstack_test: CPU %d used %zu of %d\n", cpu, used,

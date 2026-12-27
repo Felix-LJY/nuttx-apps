@@ -68,8 +68,8 @@ struct ping_priv_s
   struct sockaddr_in fromaddr;
   struct pollfd recvfd;
   socklen_t addrlen;
-  clock_t kickoff;
-  clock_t start;
+  struct timespec kickoff;
+  struct timespec start;
   ssize_t nsent;
   ssize_t nrecvd;
   long elapsed;
@@ -82,16 +82,30 @@ struct ping_priv_s
  * Private Data
  ****************************************************************************/
 
-/* NOTE: This will not work in the kernel build where there will be a
- * separate instance of g_pingid in every process space.
- */
-
-static uint16_t g_pingid;
 static volatile bool g_exiting;
 
 /****************************************************************************
  * Private Functions
  ****************************************************************************/
+
+/****************************************************************************
+ * Name: ping_since
+ *
+ * Description:
+ *   The monotonic time in microseconds since t0.  clock() is the processor
+ *   time of the process, which does not advance while ping waits for a
+ *   reply.
+ *
+ ****************************************************************************/
+
+static long ping_since(FAR const struct timespec *t0)
+{
+  struct timespec now;
+
+  clock_gettime(CLOCK_MONOTONIC, &now);
+  return (now.tv_sec - t0->tv_sec) * USEC_PER_SEC +
+         (now.tv_nsec - t0->tv_nsec) / NSEC_PER_USEC;
+}
 
 #ifdef CONFIG_ENABLE_ALL_SIGNALS
 /****************************************************************************
@@ -110,9 +124,13 @@ static void sigexit(int signo)
 
 static inline uint16_t ping_newid(void)
 {
-  /* Revisit:  No thread safe */
+  /* The id is what tells our echo replies from those of another ping, so
+   * it must differ between concurrent ones.  A counter cannot promise that:
+   * the kernel build gives every process its own copy of it.  icmp_ping()
+   * blocks, so a thread holds at most one ping socket at a time.
+   */
 
-  return ++g_pingid;
+  return gettid();
 }
 
 /****************************************************************************
@@ -295,7 +313,7 @@ void icmp_ping(FAR const struct ping_info_s *info)
     }
 #endif
 
-  priv->kickoff = clock();
+  clock_gettime(CLOCK_MONOTONIC, &priv->kickoff);
 
   memset(&priv->destaddr, 0, sizeof(struct sockaddr_in));
   priv->destaddr.sin_family      = AF_INET;
@@ -334,7 +352,7 @@ void icmp_ping(FAR const struct ping_info_s *info)
 
       priv->outhdr.icmpchksum = icmp_checksum(iobuffer, info->datalen);
 
-      priv->start = clock();
+      clock_gettime(CLOCK_MONOTONIC, &priv->start);
       result.nrequests++;
       priv->nsent = sendto(priv->sockfd, iobuffer, result.outsize, 0,
                            (FAR struct sockaddr *)&priv->destaddr,
@@ -349,6 +367,12 @@ void icmp_ping(FAR const struct ping_info_s *info)
           icmp_callback(&result, ICMP_E_SENDSMALL, priv->nsent);
           goto wait;
         }
+
+      /* Wait for the reply to this request.  info->delay only paces the
+       * requests, so info->timeout alone bounds the wait.  That term also
+       * keeps poll() from being handed a negative timeout below, which
+       * would block forever.
+       */
 
       priv->elapsed = 0;
       do
@@ -398,7 +422,7 @@ void icmp_ping(FAR const struct ping_info_s *info)
 
           /* Skip IP header, IP header length including options */
 
-          priv->elapsed = CLOCK2USEC(clock() - priv->start);
+          priv->elapsed = ping_since(&priv->start);
           inhdr         = (FAR struct icmp_hdr_s *)
                           (iobuffer + sizeof(struct ipv4_hdr_s));
 
@@ -407,7 +431,11 @@ void icmp_ping(FAR const struct ping_info_s *info)
 #ifndef CONFIG_SIM_NETUSRSOCK
               if (ntohs(inhdr->id) != result.id)
                 {
-                  icmp_callback(&result, ICMP_W_IDDIFF, ntohs(inhdr->id));
+                  /* A raw socket sees every echo reply on the host, those
+                   * answering another ping included.  Not ours: keep
+                   * waiting without disturbing the statistics.
+                   */
+
                   priv->retry = true;
                 }
               else
@@ -472,13 +500,12 @@ void icmp_ping(FAR const struct ping_info_s *info)
               icmp_callback(&result, ICMP_W_TYPE, inhdr->type);
             }
         }
-      while (priv->retry && info->delay > priv->elapsed / USEC_PER_MSEC &&
-             info->timeout > priv->elapsed / USEC_PER_MSEC);
+      while (priv->retry && info->timeout > priv->elapsed / USEC_PER_MSEC);
 
       /* Wait if necessary to preserved the requested ping rate */
 
 wait:
-      priv->elapsed = CLOCK2MSEC(clock() - priv->start);
+      priv->elapsed = ping_since(&priv->start) / USEC_PER_MSEC;
       if (priv->elapsed < info->delay)
         {
           struct timespec rqt;
@@ -499,7 +526,8 @@ wait:
       priv->outhdr.seqno = htons(++result.seqno);
     }
 
-  icmp_callback(&result, ICMP_I_FINISH, CLOCK2USEC(clock() - priv->kickoff));
+  icmp_callback(&result, ICMP_I_FINISH,
+                ping_since(&priv->kickoff));
   close(priv->sockfd);
   free(priv);
 }

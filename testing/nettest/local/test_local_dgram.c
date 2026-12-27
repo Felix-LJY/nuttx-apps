@@ -155,7 +155,14 @@ int main(int argc, FAR char *argv[])
       DGRAM_TEST(test_local_dgram_send_iov),
       DGRAM_TEST(test_local_dgram_pair_whole),
       DGRAM_TEST(test_local_dgram_pair_name),
+      DGRAM_TEST(test_local_dgram_rebind),
+      DGRAM_TEST(test_local_dgram_source),
+      DGRAM_TEST(test_local_dgram_recvmsg_iov),
+      DGRAM_TEST(test_local_dgram_poll_nval),
+      DGRAM_TEST_CONNECTED(test_local_dgram_poll_zero),
     };
+
+  int ret;
 
   if (argc > 1)
     {
@@ -167,7 +174,18 @@ int main(int argc, FAR char *argv[])
       cmocka_set_test_filter(argv[2]);
     }
 
-  return cmocka_run_group_tests(local_dgram_tests,
-                                test_local_dgram_group_setup,
-                                test_local_dgram_group_teardown);
+  ret = cmocka_run_group_tests(local_dgram_tests,
+                               test_local_dgram_group_setup,
+                               test_local_dgram_group_teardown);
+
+  /* In a flat build the next cmocka program uses the same filter: clear
+   * it, so that it does not point to argv[2] after the exit.
+   */
+
+  if (argc > 2)
+    {
+      cmocka_set_test_filter(NULL);
+    }
+
+  return ret;
 }

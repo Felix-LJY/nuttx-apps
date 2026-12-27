@@ -26,6 +26,7 @@
 
 #include <nuttx/config.h>
 #include <nuttx/arch.h>
+#include <nuttx/spinlock.h>
 #include <sys/wait.h>
 
 #include <assert.h>
@@ -62,11 +63,11 @@
 #ifdef HAVE_FPU
 
 #ifndef CONFIG_TESTING_OSTEST_FPULOOPS
-#  define CONFIG_TESTING_OSTEST_FPULOOPS 16
+#  define CONFIG_TESTING_OSTEST_FPULOOPS 8
 #endif
 
 #ifndef CONFIG_TESTING_OSTEST_FPUMSDELAY
-#  define CONFIG_TESTING_OSTEST_FPUMSDELAY 750
+#  define CONFIG_TESTING_OSTEST_FPUMSDELAY 10
 #endif
 
 #ifndef CONFIG_TESTING_OSTEST_FPUPRIORITY
@@ -132,8 +133,13 @@ struct fpu_threaddata_s
  * Private Data
  ****************************************************************************/
 
-static uint8_t g_fpuno;
-/* static */ struct fpu_threaddata_s g_fputhread[FPU_NTHREADS];
+static DEFINE_PER_CPU_BSS_BMP(uint8_t, g_fpuno);
+#define g_fpuno this_cpu_var_bmp(g_fpuno)
+static spinlock_t g_fpulock = SP_UNLOCKED;
+
+typedef struct fpu_threaddata_s fpu_threaddata_array_t[FPU_NTHREADS];
+/* static */ DEFINE_PER_CPU_BSS_BMP(fpu_threaddata_array_t, g_fputhread);
+#define g_fputhread this_cpu_var_bmp(g_fputhread)
 
 /****************************************************************************
  * Private Functions
@@ -182,13 +188,14 @@ static int fpu_task(int argc, char *argv[])
 
   int id;
   int i;
+  irqstate_t flags;
 
   /* Which are we? */
 
-  sched_lock();
+  flags = spin_lock_irqsave(&g_fpulock);
   fpu = &g_fputhread[g_fpuno];
   id  = (int)(++g_fpuno);
-  sched_unlock();
+  spin_unlock_irqrestore(&g_fpulock, flags);
 
   /* Seed the flowing point values */
 

@@ -186,9 +186,11 @@ int nsh_session(FAR struct console_stdio_s *pstate,
       else
         {
 #ifndef CONFIG_NSH_DISABLESCRIPT
-          /* Execute the shell script */
+          /* Execute the shell script, passing remaining args as
+           * positional parameters ($1, $2, ...).
+           */
 
-          return nsh_script(vtbl, argv[0], argv[1], true);
+          return nsh_script(vtbl, argc, argv, true);
 #else
           return EXIT_FAILURE;
 #endif
@@ -221,6 +223,10 @@ int nsh_session(FAR struct console_stdio_s *pstate,
 #ifdef CONFIG_NSH_USBDEV_TRACE
       nsh_usbtrace();
 #endif
+
+      /* Update prompt before first nsh_prompt */
+
+      nsh_update_prompt();
 
       /* Get the next line of input. readline() returns EOF
        * on end-of-file or any read failure.
@@ -275,7 +281,6 @@ int nsh_session(FAR struct console_stdio_s *pstate,
       /* Parse process the command */
 
       nsh_parse(vtbl, pstate->cn_line);
-      nsh_update_prompt();
     }
 
   return ret;

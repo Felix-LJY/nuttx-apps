@@ -44,7 +44,7 @@ config TESTING_NET_TEST_STACKSIZE
 
 config TESTING_NET_TCP
 	bool "Enable cmocka net tcp test"
-	depends on NET_TCP && NET_TCPBACKLOG
+	depends on NET_TCP && NET_TCPBACKLOG && NET_SOCKOPTS
 	depends on NET_IPv4 || NET_IPv6
 	default y
 
@@ -65,8 +65,11 @@ config TESTING_NET_UDP
 		Test UDP sockets of AF_INET and AF_INET6 on one port over the
 		loopback device: IPV6_V6ONLY (also on TCP sockets), the delivery
 		of IPv4 and IPv6 datagrams, EADDRINUSE from bind(), the
-		EPOLLOUT | EPOLLET events of a socket, and getsockname() and
-		getpeername() into a short buffer (cmocka_net_udp).
+		EPOLLOUT | EPOLLET events of a socket, getsockname() and
+		getpeername() into a short buffer, getsockname() of a connected
+		socket that is not bound, and a thread that binds a bound socket
+		again and again while another thread sends on it
+		(cmocka_net_udp).
 
 config TESTING_NET_LOCAL
 	bool "Enable cmocka net local test"
@@ -120,6 +123,18 @@ config TESTING_NET_MCAST
 	depends on NET_IGMP || NET_MLD
 	default y
 
+config TESTING_NET_ICMP
+	bool "Enable cmocka net ICMP socket test"
+	depends on NET_ICMP_SOCKET || NET_ICMPv6_SOCKET
+	depends on NET_LOOPBACK && !DISABLE_PTHREAD
+	default y
+	---help---
+		Test raw ICMP and ICMPv6 sockets over the loopback device: poll()
+		on a socket that has never sent wakes up when a packet arrives,
+		and a failed send keeps the packets that are already queued
+		(cmocka_net_icmp).  With NET_TUN and NET_SOCKOPTS, also test that
+		an MLD report is received without its IPv6 extension header.
+
 config TESTING_NET_RADIO
 	bool "Enable cmocka net radio socket test"
 	depends on NET_BLUETOOTH || NET_IEEE802154
@@ -156,7 +171,7 @@ config TESTING_NET_PKT
 config TESTING_NET_TUN
 	bool "Enable cmocka net TUN test"
 	depends on NET_TUN && NET_TCP && NET_IPv4 && NET_TCPBACKLOG
-	depends on NET_SOCKOPTS && !DISABLE_PTHREAD
+	depends on NET_UDP && NET_SOCKOPTS && !DISABLE_PTHREAD
 	default y
 	---help---
 		Test TCP against a peer that the program plays on a TUN device
@@ -168,5 +183,37 @@ config TESTING_NET_TUN
 		minute.
 		Two more cases check that a signal ends a read() and a write()
 		that wait on the TUN device (EINTR).
+		Two cases check the end of a connection when an old segment of
+		the peer acknowledges the FIN (LAST_ACK and CLOSING).
+
+config TESTING_NET_IGMPRAW
+	bool "Enable cmocka net raw IGMP socket test"
+	depends on NET_IGMP_SOCKET && NET_TUN && NET_UDP && NET_SOCKOPTS
+	depends on !DISABLE_PTHREAD
+	default y
+	---help---
+		Test raw IPPROTO_IGMP sockets (cmocka_net_igmpraw).  Each case
+		creates a TUN device that joins a group, injects IGMP and other
+		packets on it as if they were received there, and checks what
+		the raw sockets return: the whole packet with its IP header, the
+		source address, which packets are delivered, a copy for each
+		socket, truncation, receivers that block, the unsupported
+		operations, and open() and close() while packets arrive.  The
+		send cases read what a raw socket sends from the TUN device:
+		the IPv4 header, the TTL options, the choice of the device
+		(with a second TUN device if TUN_NINTERFACES > 1) and the
+		errors.  No host network setup is needed.
+
+config TESTING_NET_IGMPPROXY
+	bool "Enable cmocka IGMP proxy test"
+	depends on NETUTILS_IGMPPROXY = y && NET_TUN && BUILTIN
+	depends on !DISABLE_PTHREAD && SCHED_WAITPID
+	default y
+	---help---
+		Test the IGMP proxy (cmocka_net_igmpproxy) between three TUN
+		devices: which groups it forwards after the reports and leaves
+		of hosts, its reports on the upstream, and its queries.  Needs
+		TUN_NINTERFACES >= 3 and, with the default number of groups, 16
+		UDP sockets.  No host network setup is needed.
 
 endif

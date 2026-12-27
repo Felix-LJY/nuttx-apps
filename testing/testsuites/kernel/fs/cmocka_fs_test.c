@@ -165,6 +165,27 @@ int main(int argc, char *argv[])
       cmocka_unit_test_setup_teardown(test_nuttx_fs_unlink01,
                                       test_nuttx_fs_test_group_setup,
                                       test_nuttx_fs_test_group_teardown),
+#ifdef CONFIG_FS_SHMFS
+      cmocka_unit_test_setup_teardown(test_nuttx_fs_shmlink01,
+                                      test_nuttx_fs_test_group_setup,
+                                      test_nuttx_fs_test_group_teardown),
+#endif
+#ifndef CONFIG_DISABLE_MQUEUE
+      cmocka_unit_test_setup_teardown(test_nuttx_fs_linkrename01,
+                                      test_nuttx_fs_test_group_setup,
+                                      test_nuttx_fs_test_group_teardown),
+#endif
+#ifdef CONFIG_PIPES
+      cmocka_unit_test_setup_teardown(test_nuttx_fs_fifolink01,
+                                      test_nuttx_fs_test_group_setup,
+                                      test_nuttx_fs_test_group_teardown),
+      cmocka_unit_test_setup_teardown(test_nuttx_fs_linkrename02,
+                                      test_nuttx_fs_test_group_setup,
+                                      test_nuttx_fs_test_group_teardown),
+      cmocka_unit_test_setup_teardown(test_nuttx_fs_linkrename03,
+                                      test_nuttx_fs_test_group_setup,
+                                      test_nuttx_fs_test_group_teardown),
+#endif
       cmocka_unit_test_setup_teardown(test_nuttx_fs_write01,
                                       test_nuttx_fs_test_group_setup,
                                       test_nuttx_fs_test_group_teardown),
@@ -206,7 +227,18 @@ int main(int argc, char *argv[])
       cmocka_unit_test_setup_teardown(test_nuttx_fs_eventfd,
                                       test_nuttx_fs_test_group_setup,
                                       test_nuttx_fs_test_group_teardown),
+#if defined(CONFIG_PIPES) && CONFIG_DEV_PIPE_SIZE > 0
+      cmocka_unit_test_setup_teardown(test_nuttx_fs_ppoll01,
+                                      test_nuttx_fs_test_group_setup,
+                                      test_nuttx_fs_test_group_teardown),
+#endif
       cmocka_unit_test_setup_teardown(test_nuttx_fs_poll01,
+                                      test_nuttx_fs_test_group_setup,
+                                      test_nuttx_fs_test_group_teardown),
+      cmocka_unit_test_setup_teardown(test_nuttx_fs_poll02,
+                                      test_nuttx_fs_test_group_setup,
+                                      test_nuttx_fs_test_group_teardown),
+      cmocka_unit_test_setup_teardown(test_nuttx_fs_poll03,
                                       test_nuttx_fs_test_group_setup,
                                       test_nuttx_fs_test_group_teardown),
   };

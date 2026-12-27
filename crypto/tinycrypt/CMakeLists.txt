@@ -40,6 +40,8 @@ if(CONFIG_TINYCRYPT)
       PATCH_COMMAND
         patch -p0 -d ${CMAKE_CURRENT_LIST_DIR}/tinycrypt <
         ${CMAKE_CURRENT_LIST_DIR}/0001-TinyCrypt-test-resolve-compile-error.patch
+        COMMAND patch -p0 -d ${CMAKE_CURRENT_LIST_DIR}/tinycrypt <
+        ${CMAKE_CURRENT_LIST_DIR}/0002-TinyCrypt-ecc_dh-ecc_dsa-include-the-platform-header.patch
       DOWNLOAD_NO_PROGRESS true
       TIMEOUT 30)
 
@@ -122,6 +124,7 @@ if(CONFIG_TINYCRYPT)
     list(APPEND CSRCS ${TINYCRYPT_DIR}/tests/test_ecc_utils.c)
     list(APPEND INCDIR ${TINYCRYPT_DIR}/tests/include)
     list(APPEND CFLAGS -DENABLE_TESTS)
+    list(APPEND CFLAGS -Dhex2bin=tc_hex2bin)
 
     nuttx_add_application(
       NAME
